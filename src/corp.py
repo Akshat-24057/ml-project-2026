@@ -1,4 +1,5 @@
-import re
+import re, os
+DBG = bool(os.environ.get('CDBG'))
 from textutil import numbers_in_segments, find_years
 from context import is_original, REVISED, NEG
 
@@ -21,11 +22,13 @@ METRICS = [
     ('oploss', r"operating loss"),
     ('opprof', r"operating profit|operating cushion|EBIT\b|operating income|operating margin of"),
     ('opex', r"operating (?:expenses|costs?)|opex|running costs|spending|spent|on operations|cost base|(?<!finance )(?<!financing )costs?\b(?! discipline)"),
-    ('rev', r"revenue|top line|top-line|sales|turnover|earned|booked"),
+    ('rev', r"revenue|top line|top-line|sales|turnover"),
 ]
 
 def metric_first(txt):
     """first metric keyword in a clause (the clause subject)."""
+    if re.search(r"total expenses|total costs", txt, re.I) and (not re.search(r"operating expenses", txt, re.I) or re.search(r"confus|distinct|different|separate|not the same|wider|broader", txt, re.I)):
+        return 'totexp'
     best, bp = None, 10**9
     for name, rx in METRICS:
         for m in re.finditer(rx, txt, re.I):
@@ -43,7 +46,7 @@ def metric_of(txt):
                 bp, best = m.end(), name
     return best
 
-REL_FOLLOW = re.compile(r"(?:the )?(?:following|next|subsequent) (?:year|period|fiscal|financial year)|a year later|the year after", re.I)
+REL_FOLLOW = re.compile(r"(?:the )?(?:following|next|subsequent) (?:year|period|fiscal|financial year)|a year later|the year after|(?:the|fiscal) year (?:that|which) followed|year that came after", re.I)
 REL_PREV = re.compile(r"a year earlier|the year before|previous year|preceding year|prior year|a year before", re.I)
 
 def extract(text):
@@ -70,6 +73,17 @@ def extract(text):
     def is_rival_text(s):
         return any(re.search(r"\b%s\b" % re.escape(r), s) for r in rivals) or bool(re.search(r"\brival\b|\bpeer\b|competitor", s, re.I))
     facts = []   # (year, metric, value, kind)
+    seg_ys = []
+    for sg in segs:
+        st = sg['text']
+        if re.search(r"guid|forecast|outlook|founded|established|before the (?:period|review)", st, re.I): seg_ys.append([]); continue
+        seg_ys.append(seg_years(st))
+    next_explicit = []
+    for i in range(len(segs)):
+        nx = None
+        for j in range(i + 1, len(segs)):
+            if seg_ys[j]: nx = seg_ys[j][0]; break
+        next_explicit.append(nx)
     last_orig_metric = None; last_orig_year = None
     running_year = None
     max_year = None
@@ -79,9 +93,11 @@ def extract(text):
         info = seg_info[si]
         s = sg['text']
         if info['is_head']:
-            ys = [y for _, _, y in find_years(s) if 2000 < y < 2035]
+            ys = seg_years(s)
             if ys and not re.search(r"guid|forecast|outlook", s, re.I):
                 running_year = ys[-1]; max_year = max(max_year or 0, ys[-1])
+            elif REL_FOLLOW.search(s) and (max_year or running_year):
+                running_year = (max_year or running_year) + 1
             continue
         seg_nums = [n for n in recs if n['seg'] == si]
         sec = info['section']
@@ -89,6 +105,7 @@ def extract(text):
         # update running year: explicit years in this segment
         yrs_here = find_years(s)
         seg_last_metric = None
+        seg_last_year = None
         for n in seg_nums:
             lab = ((n['colhead'] or '') + ' | ' + (n['label'] or '')) if n['is_row'] else ''
             # ---- entity
@@ -96,6 +113,8 @@ def extract(text):
                 ent_txt = n['label'] or ''
                 if rivals and any(re.search(r"\b%s\b" % re.escape(r), ent_txt) for r in rivals): continue
                 if rivals and n['colhead'] and any(re.search(r"\b%s\b" % re.escape(r), n['colhead']) for r in rivals): continue
+                h0 = (n['header'] or [''])[0] or ''
+                if rivals and any(re.search(r"\b%s\b" % re.escape(r), h0) for r in rivals) and not (main and re.search(r"\b%s\b" % re.escape(main), h0)): continue
                 if sec_rival and not (main and re.search(r"\b%s\b" % re.escape(main), ent_txt)): continue
             else:
                 if sec_rival and not (main and re.search(r"\b%s\b" % re.escape(main), s)): continue
@@ -107,19 +126,22 @@ def extract(text):
                 if pr < 0 and pm < 0 and rivals and any(re.search(r"\b%s\b" % re.escape(r), s) for r in rivals):
                     # rival mentioned only after the number: e.g. 'X, against Rival's Y' -> keep
                     pass
-                if pr < 0 and pm < 0 and si > 0 and re.match(r"^(?:Its|It|Their)\b", s):
+                if pr < 0 and pm < 0 and si > 0 and re.match(r"^(?:(?:In|For|During) [^,]{0,40}?,? )?(?:Its|It|Their|its|it|their)\b", s):
                     prev_s = segs[si - 1]['text']
                     if is_rival_text(prev_s) and not (main and re.search(r"\b%s\b" % re.escape(main), prev_s)): continue
             # ---- metric
             if n['is_row']:
                 cells_before = ' '.join(c for c in re.split(r"\|", n['sent'][:n['start']]) if c.strip())
-                metric = metric_of(cells_before) or metric_of(n['colhead'] or '') or metric_of(sec)
+                metric = metric_first(n['label'] or '') or metric_of(cells_before) or metric_of(n['colhead'] or '') or (metric_of(sec) if sec and len(sec) < 70 and sec is not segs[0]['text'] else None)
             else:
-                pre = n['pre']
+                pre = re.sub(r",\s*(?:meaning|being|which is|which means|i\.e\.|that is,|defined as|calculated as)[^,]*,", ",", n['pre'])
                 clauses = [c for c in re.split(r",\s*|;\s*|\bbut\b|\bwhile\b|\bwhereas\b", pre) if c.strip()]
-                clauses = [c for c in clauses if not re.match(r"^\s*(?:meaning|i\.e\.|that is|defined as|which is struck|which is the|which (?:also )?includes?|including|which also|that also|depreciation|and tax|interest)", c, re.I)]
+                clauses = [c for c in clauses if not re.match(r"^\s*(?:meaning|being|i\.e\.|that is,|defined as|calculated as|computed as|which is struck|which is the|which (?:also )?includes?|including|which also|that also|depreciation|and tax|interest)", c, re.I)]
                 metric = None
-                for c in reversed(clauses):
+                tail = re.search(r"(operating profit|operating loss|operating expenses|net profit|total expenses|revenue|sales)\s*(?:of|was|were|at|stood at|came to|amounted to|totalled|reached|is|of about)?\s*$", pre, re.I)
+                if tail and not NEG.search(pre[:tail.start()][-40:]):
+                    metric = metric_of(tail.group(1))
+                for c in (reversed(clauses) if metric is None else []):
                     metric = metric_first(c)
                     if metric: break
                 if metric is None and seg_last_metric and not re.search(r"[a-z]{4,}", re.sub(r"\b(?:in|and|FY|fiscal|the|year|ended|March|to|then|of)\b", "", pre)):
@@ -129,26 +151,39 @@ def extract(text):
                 # post binding '... of Rs X, which put ...' rarely; 'Rs X in revenue'
                 m2 = re.match(r"^\s*(?:in|of)\s+(revenue|operating expenses|operating profit|net profit|sales)", n['after'], re.I)
                 if m2: metric = metric_of(m2.group(1))
+                if metric is None and REVISED.search(pre[-60:]) and last_orig_metric:
+                    metric = last_orig_metric
                 if metric is None and re.search(r"\b(?:they|it|this|that)\b", pre, re.I) and si > 0:
-                    metric = metric_of(segs[si - 1]['text'])
-                if metric is None: metric = metric_of(sec)
+                    for back in range(1, 4):
+                        if si - back < 0: break
+                        metric = metric_first(segs[si - back]['text'])
+                        if metric in ('rev', 'opex', 'opprof'): break
+                        metric = None
+                if metric is None and sec and len(sec) < 70 and sec is not segs[0]['text']: metric = metric_of(sec)
             if n['pct'] and n['is_row']:
                 cell = n['sent'][max(0, n['start'] - 40):n['end'] + 40].split('|')
                 celltxt = ' '.join(cell)
-                if re.search(r"rose|grew|up|increase|higher|growth|fell|down|decline|lower|drop", celltxt + ' ' + lab, re.I) and re.search(r"revenue|growth|sales", lab, re.I):
-                    metric = 'growth_neg' if re.search(r"fell|down|decline|lower|drop|decrease", celltxt, re.I) else 'growth'
-                elif re.search(r"operating|expenses|cost", lab, re.I):
+                rowlab = lab + ' ' + ' '.join(c for c in re.split(r"\|", n['sent'][:n['start']]) if c.strip())
+                if re.search(r"rose|grew|\bup\b|increase|higher|growth|rise|fell|fall|down|decline|lower|drop", celltxt + ' ' + rowlab, re.I) and re.search(r"revenue|growth|sales", rowlab, re.I) and not re.search(r"share of|as a share|to revenue|of revenue|of that year", rowlab, re.I):
+                    metric = 'growth_neg' if re.search(r"fell|fall|down|decline|lower|drop|decrease", celltxt + ' ' + rowlab, re.I) else 'growth'
+                elif re.search(r"operating|expenses|cost", rowlab, re.I):
                     metric = 'opex_pct'
                 else:
                     continue
+            elif n['pct'] and re.search(r"operating (?:expenses|costs)|running costs|\bcosts\b", re.split(r",\s*|;\s*", n['pre'])[-1], re.I) and not re.search(r"gr[eo]w|rose|rise|rising|fell|fall|declin|climb|jump|dipp|slipp", re.split(r",\s*|;\s*", n['pre'])[-1], re.I):
+                metric = 'opex_pct'
+            elif n['pct'] and re.search(r"cost share|cost ratio|expense ratio|(?:consumed|absorbed|took up|took|ran at|stood at)\s*$|\bthey (?:were|was|came to|stood at)\s*$", n['pre'][-30:], re.I) and re.search(r"^\s*(?:of (?:that |the |its )?(?:same )?(?:year's )?revenue|of (?:sales|it|that figure))|cost share|cost ratio", n['after'][:40] + n['pre'][-30:], re.I):
+                metric = 'opex_pct'
             elif n['pct']:
                 ctxp = (lab if n['is_row'] else n['pre'] + ' ' + n['after'][:50])
-                if re.search(r"of (?:that year's |the (?:revised )?|its )?revenue|of revenue|absorbed|ran at|share of revenue|per cent of", n['after'][:60] + ' ' + n['pre'][-40:], re.I) and re.search(r"operating|expenses|costs?", (n['before'][-120:] if not n['is_row'] else lab), re.I):
+                if re.search(r"of (?:that year's |the (?:revised )?|its |that )?revenue|of (?:that |the |its )?(?:same )?year's revenue|of revenue|absorbed|ran at|share of revenue|per cent of|of (?:that|this|the) (?:figure|amount|top line|sales)|of it\b|of sales", n['after'][:60] + ' ' + n['pre'][-40:], re.I) and re.search(r"operating|expenses|costs?", (n['before'][-120:] if not n['is_row'] else lab), re.I):
                     kind = 'opex_pct'
-                elif re.search(r"revenue|top line|sales", (n['before'][-100:] + ' ' + n['after'][:30]) if not n['is_row'] else lab, re.I) and re.search(r"grow|grew|rise|rose|fell|fall|decline|drop|slip|increase|decrease|up|down|climb", (n['before'][-80:] + ' ' + n['after'][:20]) if not n['is_row'] else lab, re.I):
+                elif re.search(r"revenue|top line|sales", (n['before'][-100:] + ' ' + n['after'][:30]) if not n['is_row'] else lab, re.I) and re.search(r"gr[eo]w|ris[ei]|rising|rose|fell|fall|declin|drop|slip|increas|decreas|\bup\b|down|climb|jump|surg|expan|contract|shr[iu]nk|improv|gain|add(?:ed)?|slid|dip", (n['before'][-80:] + ' ' + n['after'][:20]) if not n['is_row'] else lab, re.I):
                     kind = 'growth'
-                    if re.search(r"fell|fall|decline|drop|slip|decrease|down|contract|shr[iu]nk|lower", (n['before'][-60:] + ' ' + n['after'][:15]) if not n['is_row'] else lab, re.I):
+                    if re.search(r"fell|fall|declin|drop|slip|decreas|\bdown\b|contract|shr[iu]nk|lower|slid|dip", (n['before'][-60:] + ' ' + n['after'][:15]) if not n['is_row'] else lab, re.I):
                         kind = 'growth_neg'
+                elif seg_last_metric in ('opex_pct', 'growth', 'growth_neg') and not re.search(r"[A-Za-z]{3,}.*(?:revenue|profit|expenses)", n['pre']):
+                    kind = seg_last_metric
                 else:
                     continue
                 metric = kind
@@ -167,24 +202,43 @@ def extract(text):
             # ---- year
             year = None
             if n['is_row']:
-                if REL_FOLLOW.search(n['label'] or '') and not find_years(n['label'] or ''):
+                _cbr = n['sent'][:n['start']]
+                if REL_FOLLOW.search(_cbr) and not find_years(_cbr):
                     year = (max_year + 1) if max_year else 'FOLLOW'
-                for txt in ((n['colhead'] or '', n['label'] or '', (n['header'] or [''])[0]) if year is None else ()):
+                cb_raw = n['sent'][:n['start']]
+                cb = ' '.join(c for c in re.split(r"\|", cb_raw) if c.strip())
+                for txt in ((n['colhead'] or '', cb, n['label'] or '', (n['header'] or [''])[0]) if year is None else ()):
+                    if txt is cb:
+                        cells_ = [c for c in re.split(r"\|", cb_raw) if find_years(c)]
+                        txt = cells_[-1] if cells_ else ''
                     ys = [y for _, _, y in find_years(txt)]
                     if ys:
                         year = ys[0] if re.search(r"\bover\b|compared|than|versus", txt, re.I) else ys[-1]
+                        if REL_FOLLOW.search(txt) and re.search(r"(?:over|than|compared with|versus)\s+(?:the\s+)?(?:FY\s?|fiscal\s)?20", txt, re.I) and len(ys) == 1:
+                            year = ys[0] + 1
                         if re.search(r"preceding|previous|year before|a year earlier|prior", txt, re.I): year -= 1
                         elif re.search(r"year (?:following|after)|following (?:FY|fiscal|year)", txt, re.I): year += 1
                         break
                 if year is None:
                     ys = [y for _, _, y in find_years(sec)]
                     if ys: year = ys[-1]
+                if year is None and re.search(r"preceding|previous|earlier|that year|same year|year before", (n['label'] or '') + ' ' + (n['header'] or [''])[0], re.I) and running_year:
+                    year = running_year
             elif metric in ('growth', 'growth_neg'):
                 yrs_all = [(a, b, y) for a, b, y in find_years(s) if 2000 < y < 2035]
-                base = [y for a, b, y in yrs_all if re.search(r"(?:over|compared with|than|against|from|on|versus|vs\.?)\s+(?:the\s+)?(?:FY\s?|fiscal\s|year ended March\s)?$", s[max(0, a - 25):a], re.I)]
-                rest = [(a, b, y) for a, b, y in yrs_all if y not in base]
-                if rest:
-                    year = min(rest, key=lambda t: abs((t[0] + t[1]) / 2 - n['start']))[2]
+                base_t = [(a, b, y) for a, b, y in yrs_all if re.search(r"(?:over|compared with|than|against|from|on|versus|vs\.?)\s+(?:the\s+)?(?:FY\s?|fiscal\s|year ended March\s)?$", s[max(0, a - 25):a], re.I)]
+                base = [y for a, b, y in base_t]
+                rest = [t for t in yrs_all if t not in base_t]
+                prec = [(a, b, y) for a, b, y in yrs_all if b <= n['start'] and not any(n2['start'] > b and n2['end'] <= n['start'] for n2 in n.get('_seg_nums', []) if n2['start'] != n['start'])]
+                close_after = [(a, b, y) for a, b, y in rest if a >= n['end'] and a - n['end'] < 25]
+                if close_after:
+                    year = close_after[0][2]
+                elif False and prec:
+                    a_, b_, year = max(prec, key=lambda t: t[1])
+                    if re.search(r"(?:year|period)(?: \w+)? (?:after|following|followed)\s+(?:the\s+)?$", s[max(0, a_ - 30):a_], re.I): year += 1
+                elif rest:
+                    a_, b_, year = min(rest, key=lambda t: abs((t[0] + t[1]) / 2 - n['start']))
+                    if re.search(r"(?:year|period)(?: \w+)? (?:after|following|followed)\s+(?:the\s+)?$", s[max(0, a_ - 30):a_], re.I): year += 1
                 elif base:
                     year = max(base) + 1
                 else:
@@ -193,19 +247,38 @@ def extract(text):
                     if re.search(r"most recent year|latest (?:completed )?year", n['before'][-100:] + s[:60], re.I): year = 'LATEST'
             else:
                 year = nearest_year(n, s)
+                aft = n['after'][:40]
+                other_y = [y for a_, b_, y in find_years(s) if 2000 < y < 2035]
+                if re.match(r"^\s*(?:in|for|during)\s+(?:the\s+)?(?:year (?:that|which) followed|following year|next year|subsequent year)|^\s*a year later", aft, re.I):
+                    py = [y for a_, b_, y in find_years(s[:n['start']])]
+                    if py: year = py[-1] + 1
+                    elif other_y: year = min(other_y) + 1
+                elif re.match(r"^\s*(?:in|for|during)\s+(?:the\s+)?(?:preceding|previous|prior) year|^\s*a year earlier|^\s*(?:in )?the year before", aft, re.I):
+                    if other_y: year = min(other_y) - 1
+                mb = re.search(r"year between\s+(?:FY\s?|fiscal\s)?(20\d\d)", s, re.I)
+                if mb and re.search(r"year between", s[:n['start']], re.I):
+                    yb = [y for a_, b_, y in find_years(s[mb.start():mb.start() + 60])]
+                    if yb: year = yb[0] + 1
                 if year is None:
                     # relative phrases
                     bb = n['before'][-100:]
-                    if re.search(r"most recent year|latest (?:completed )?year|latest year", bb, re.I): year = 'LATEST'
-                    elif REL_FOLLOW.search(bb) and (max_year or running_year): year = (max_year or running_year) + 1
+                    if re.search(r"most recent year|latest (?:completed )?year|latest year|latest period", s[:n['start']], re.I) and not find_years(s): year = 'LATEST'
+                    elif re.search(r"(?:that|the) same (?:following )?(?:year|period)", s[:n['start']] + n['after'][:35], re.I) and last_fact_year: year = last_fact_year
+                    elif REL_FOLLOW.search(s[:n['start']] + n['after'][:35]) and (max_year or running_year): year = (max_year or running_year) + 1
                     elif re.search(r"(?:that|the) same year|that year|same period", bb + ' ' + n['after'][:30], re.I) and (last_fact_year or running_year):
                         year = running_year if (prev_seg_explicit and running_year) else last_fact_year
-                    elif REL_PREV.search(bb + n['after'][:30]) and running_year: year = running_year - 1
+                    elif REL_PREV.search(n['pre'] + n['after'][:30]) and not re.search(r"(?:over|than|compared with|against)\s+(?:the\s+)?(?:" + REL_PREV.pattern + ")", n['pre'] + n['after'][:30], re.I) and running_year:
+                        if re.search(r"(?:that|this|the same)\s+(?:" + REL_PREV.pattern + ")", n['pre'] + n['after'][:30], re.I):
+                            year = running_year
+                        else:
+                            nxt = next_explicit[si] if si < len(next_explicit) else None
+                            year = (nxt - 1) if nxt else running_year - 1
                     elif info['qa_year'] and s.startswith(('A:',)) or (info['qa_year'] and not yrs_here): year = info['qa_year'] if info['qa_year'] else running_year
-                    else: year = running_year
+                    else: year = seg_last_year if seg_last_year is not None else running_year
                     if year is None:
                         ys = [y for _, _, y in find_years(sec)]
                         if ys: year = ys[-1]
+            if DBG: print('   DBG', round(n['value']/1e7,3) if n['money'] else n['value'], metric, year, 'orig' if orig else '', 'rev_inh' if revised_inherit else '', '|', n['pre'][-50:])
             if orig:
                 last_orig_metric = metric; last_orig_year = year
                 continue
@@ -219,6 +292,8 @@ def extract(text):
         # update running year after processing segment
         ys = seg_years(s)
         prev_seg_explicit = bool(ys) and not sg['is_row']
+        if not ys and not sg['is_row'] and isinstance(last_fact_year, int) and seg_nums and any(True for _ in seg_nums):
+            running_year = last_fact_year
         if ys and not re.search(r"founded|established|guid|forecast", s, re.I):
             running_year = ys[-1]
         ysrow = ys if not sg['is_row'] else [y for _, _, y in find_years(s)]
@@ -228,19 +303,22 @@ def extract(text):
             running_year = running_year + 1
     return facts, main, rivals
 
-def seg_years(s):
+def seg_years(s, skip_base=True):
     out = []
     for a, b, y in find_years(s):
         if not (2000 < y < 2035): continue
         pre = s[max(0, a - 40):a]
+        if skip_base and re.search(r"(?:over|compared with|compared to|against|versus|vs\.?|than|from)\s+(?:the\s+)?(?:year ended March\s)?$", s[max(0, a - 25):a], re.I) and not re.search(r"\bto\b", s[b:b+40]):
+            continue
         if re.search(r"(?:year|period) (?:earlier|before) than\s+(?:the\s+)?(?:FY\s?|fiscal\s)?$|(?:a year|just|immediately|one year|year) (?:before|preceding)\s+(?:the\s+)?$|preceding\s+(?:the\s+)?$", pre, re.I): y -= 1
-        elif re.search(r"(?:year|period) (?:after|following)\s+(?:the\s+)?$", pre, re.I): y += 1
+        elif re.search(r"(?:year|period)(?: \w+)? (?:after|following|followed)\s+(?:the\s+)?$", pre, re.I): y += 1
         out.append(y)
     return out
 
 def nearest_year(n, s):
     yrs = [(a, b, y) for a, b, y in find_years(s) if 2000 < y < 2035]
-    nb = [(a, b, y) for a, b, y in yrs if not re.search(r"(?:over|compared with|compared to|against|versus|vs\.?|than)\s+(?:the\s+)?(?:FY\s?|fiscal\s|year ended March\s)?$", s[max(0, a - 25):a], re.I)]
+    nb = [(a, b, y) for a, b, y in yrs if not (re.search(r"(?:over|compared with|compared to|against|versus|vs\.?|(?<!earlier )(?<!later )(?<!before )(?<!after )than)\s+(?:in\s+|for\s+)?(?:the\s+)?(?:FY\s?|fiscal\s|year ended March\s)?$", s[max(0, a - 25):a], re.I)
+                                             or (re.search(r"\bfrom\s+(?:the\s+)?(?:FY\s?|fiscal\s|year ended March\s)?$", s[max(0, a - 25):a], re.I) and not re.search(r"^\W*(?:\w+\W+){0,3}to\b", s[b:b + 40])))]
     yrs = nb
     if not yrs: return None
     others = [(o['start'], o['end']) for o in n.get('_seg_nums', []) if o['start'] != n['start']]
@@ -250,36 +328,56 @@ def nearest_year(n, s):
     cands = [(a, b, y) for a, b, y in yrs if not blocked(a, b)]
     if not cands:
         distinct = set(y for _, _, y in yrs)
-        if len(distinct) == 1 and yrs[0][1] <= n['start']:
+        after_ok = not re.search(r"(?:up|down|rose|fell|increas\w*|decreas\w*|grew|climb\w*) from\b|\bcompared|\bagainst\b|\bthan\b|\bversus\b", s[n['end']:yrs[0][0]]) if yrs[0][0] >= n['end'] else True
+        if re.search(r"\bthen\b", n['pre'][-40:]) and yrs[0][0] >= n['end']: after_ok = False
+        if len(distinct) == 1 and (yrs[0][1] <= n['start'] or (after_ok and not REL_FOLLOW.search(s) and not REL_PREV.search(s))):
             a, b, y = yrs[0]
             if re.search(r"(?:year|period) (?:earlier|before) than\s+(?:the\s+)?(?:FY\s?|fiscal\s)?$|(?:a year|just|immediately|one year|year) (?:before|preceding)\s+(?:the\s+)?$|preceding\s+(?:the\s+)?$", s[max(0, a - 40):a], re.I): y -= 1
-            elif re.search(r"(?:year|period) (?:after|following)\s+(?:the\s+)?$", s[max(0, a - 30):a], re.I): y += 1
+            elif re.search(r"(?:year|period)(?: \w+)? (?:after|following|followed)\s+(?:the\s+)?$", s[max(0, a - 30):a], re.I): y += 1
+            if REL_FOLLOW.search(s[b:n['start']]): y += 1
             return y
         return None
+    if any(b <= n['start'] for a, b, y in cands):
+        cands = [(a, b, y) for a, b, y in cands if b <= n['start'] or not re.search(r"[,;]", s[n['end']:a])] or cands
     def dist(t):
         a, b, _ = t
         if b <= n['start']:
             gap = s[b:n['start']]
-            pen = 3.0 if re.search(r"\band\b|,", gap) else 1.0
+            pen = 6.0 if re.search(r"\band\b|,", gap) else 1.0
             return (n['start'] - b) * pen
         return 0.7 * (a - n['end'])
     a, b, y = min(cands, key=dist)
     if b <= n['start'] and REL_FOLLOW.search(s[b:n['start']]):
         return y + 1
-    if re.search(r"(?:year|period) (?:after|following)\s+(?:the\s+)?(?:FY\s?|fiscal\s)?$", s[max(0, a - 30):a], re.I):
+    if re.search(r"(?:year|period)(?: \w+)? (?:after|following|followed)\s+(?:the\s+)?(?:FY\s?|fiscal\s)?$", s[max(0, a - 30):a], re.I):
         return y + 1
     if re.search(r"(?:year|period) (?:earlier|before) than\s+(?:the\s+)?(?:FY\s?|fiscal\s)?$|(?:a year|just|immediately|one year|year) (?:before|preceding)\s+(?:the\s+)?$|preceding\s+(?:the\s+)?$", s[max(0, a - 40):a], re.I):
         return y - 1
     # 'from X in 2022 to Y in 2023' / 'X before the period under review'
-    if re.search(r"(?:a )?year before\s*$|preceding year[^.]*$", s[:n['start']][-40:], re.I) and b > n['start']:
+    if re.search(r"(?:a )?year before\s*$|preceding year[^.]*$", s[:n['start']][-40:], re.I) and b > n['start'] and not re.search(r"\bto\s*(?:Rs\.?|INR|₹)?\s*$", s[:n['start']]):
         return y - 1
     return y
+
+def explicit_max_year(text):
+    from numparse import normalise
+    from textutil import split_segments
+    best = None
+    for sg in split_segments(normalise(text)):
+        st = sg['text']
+        if re.search(r"guid|forecast|outlook|founded|established|incorporated|registered", st, re.I): continue
+        for a, b, y in find_years(st):
+            if 2000 < y < 2035 and not re.search(r"(?:year|period) (?:after|following)\s+(?:the\s+)?$", st[max(0, a - 30):a], re.I):
+                best = y if best is None else max(best, y)
+    return best
 
 def features(text):
     facts, main, rivals = extract(text)
     ex = [y for y, m, v, k in facts if y not in ('LATEST', 'FOLLOW')]
     if any(y == 'FOLLOW' for y, m, v, k in facts) and ex:
-        facts = [((max(ex) + 1) if y == 'FOLLOW' else y, m, v, k) for y, m, v, k in facts]
+        exp = explicit_max_year(text)
+        base = exp if exp is not None else max(ex)
+        known = {(m, round(v, -3)): y for y, m, v, k in facts if y not in ('LATEST', 'FOLLOW')}
+        facts = [((known.get((m, round(v, -3)), base + 1)) if y == 'FOLLOW' else y, m, v, k) for y, m, v, k in facts]
     facts = [f for f in facts if f[0] != 'FOLLOW']
     ex = [y for y, m, v, k in facts if y != 'LATEST']
     if any(y == 'LATEST' for y, m, v, k in facts):
