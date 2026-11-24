@@ -25,19 +25,19 @@ def v1_fit_predict(a, b_texts):
     return Baseline().fit(tr.text.values[a], y[a], pd.concat([tr.text, te.text]).values).predict(b_texts)
 def v2_fit(a):
     return FormulaModel(robust=False).fit(tr.type.values[a], [F_tr[i] for i in a], y[a]), None
-def v3_fit(a):
+def v4_fit(a):
     return (FormulaModel(robust=True).fit(tr.type.values[a], [F_tr[i] for i in a], y[a]),
             Fallback().fit(tr.type.values[a], [F_tr[i] for i in a], y[a]))
 
 kf = KFold(args.folds, shuffle=True, random_state=0)
 cv = {}
-for name in ['v1', 'v2', 'v3']:
+for name in ['v1', 'v2', 'v4']:
     pred = np.zeros(len(tr))
     for a, b in kf.split(tr):
         if name == 'v1':
             pred[b] = v1_fit_predict(a, tr.text.values[b])
         else:
-            m, fb = (v2_fit if name == 'v2' else v3_fit)(a)
+            m, fb = (v2_fit if name == 'v2' else v4_fit)(a)
             pred[b] = predict_all(m, fb, tr.type.values[b], [F_tr[i] for i in b])
     cv[name] = pred
     print(f'{name}: CV tolerance accuracy = {tol_accuracy(y, pred):.4f}  ' +
@@ -48,11 +48,15 @@ all_idx = np.arange(len(tr))
 sub = {}
 sub['v1'] = v1_fit_predict(all_idx, te.text.values)
 m2, _ = v2_fit(all_idx); sub['v2'] = predict_all(m2, None, te.type.values, F_te)
-m3, fb3 = v3_fit(all_idx); sub['v3'] = predict_all(m3, fb3, te.type.values, F_te)
-print('fitted theta (v3):', {k: np.round(v, 4).tolist() for k, v in m3.theta.items()})
+m4, fb4 = v4_fit(all_idx); sub['v4'] = predict_all(m4, fb4, te.type.values, F_te)
+print('fitted theta (v4):', {k: np.round(v, 4).tolist() for k, v in m4.theta.items()})
+# reading accuracy: share of training reports whose prediction (theta fitted on the other folds) is within 5%
+p4 = cv['v4']
+print('reading accuracy (within 5%, v4): ' + '  '.join(f"{t}={np.mean(np.abs(p4[tr.type.values == t] - y[tr.type.values == t]) <= 0.05 * np.maximum(np.abs(y[tr.type.values == t]), 1)):.3f}" for t in TYPES))
 for name, p in sub.items():
     p = np.where(np.isfinite(p), p, 0.0)
     out = pd.DataFrame({'id': te.id.astype(str), 'target': np.round(p, 4)})
     path = os.path.join(args.out, f'submission_{name}.csv')
     out.to_csv(path, index=False)
     print('wrote', path, out.shape)
+pd.DataFrame({'id': te.id.astype(str), 'target': np.round(sub['v4'], 4)}).to_csv(os.path.join(args.out, 'submission.csv'), index=False)
