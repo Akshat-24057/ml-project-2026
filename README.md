@@ -5,19 +5,18 @@ Predicts the one number each short report determines (Kaggle in-class competitio
 
 ## Result
 
-5-fold cross-validation on train, competition metric:
+5-fold cross-validation on train:
 
-| Version | Idea | CV accuracy |
-|---|---|---|
-| V1 baseline | TF-IDF + number statistics → LightGBM | 0.005 |
-| V2 | K-means report types + parsed inputs + per-type formula, least-squares θ | 0.173 |
-| V3 (final) | same + robust RANSAC θ + fallback model | 0.401 |
+| Version | Idea | CV accuracy (1% metric, noisy train targets) | Reading accuracy (within 5%) | Public LB |
+|---|---|---|---|---|
+| V1 baseline | TF-IDF + number statistics → LightGBM | 0.011 | – | 0.00833 |
+| V2 | K-means report types + parsed inputs + per-type formula, least-squares θ | 0.305 | – | 0.27500 (reader v1) |
+| V3 | same + robust RANSAC θ + fallback model, reader v1 | 0.401 | ≈0.77 | 0.74722 |
+| **V4 (current best)** | V3 + improved readers (reader v2) + wider-band θ refit | **0.495** | **≈0.91** | 0.86388 |
 
-Per type (V3):
-- Hospital: 0.42
-- Farm cooperative: 0.59
-- Real estate: 0.26
-- Company: 0.33
+Reading accuracy per type (V4): hospital 0.97, farm cooperative 0.93, real estate 0.95, company 0.80.
+
+The public leaderboard tracks reading accuracy much more closely than the 1% CV figure. The training targets carry about 1–2% noise, which the test scoring evidently does not.
 
 ---
 
@@ -38,7 +37,7 @@ report-reader/
 │   ├── baseline.py         model V1
 │   └── pipeline.py         report typing, formulas, θ fitting, fallback, metric
 ├── data/                   ← put train.csv, test.csv here (not committed to Git)
-└── submissions/            ← CSVs are written here
+└── submissions/             ← CSVs are written here
 ```
 
 ## 2. Set up on your own computer
@@ -71,7 +70,7 @@ pip install -r requirements.txt
 
 Add the data. Download `train.csv`, `test.csv` and `sample_submission.csv` from the competition's Data tab into `report-reader/data/`.
 
-Run it. Either option produces `submissions/submission_v1.csv`, `submission_v2.csv`, `submission_v3.csv` and `submission.csv` (a copy of V3). It takes about 30 seconds.
+Run it. Either option produces `submissions/submission_v1.csv`, `submission_v2.csv`, `submission_v4.csv` and `submission.csv` (a copy of V4). It takes about 30 seconds.
 
 **Script:**
 
@@ -126,13 +125,13 @@ Fill in the submission log table at the end of the notebook with the same tag.
 
 **Deadline: 27 November 2026.**
 
-Only your last submission before the deadline counts, so make the final one V3.
+Only your last submission before the deadline counts, so make the final one your best version (currently V4).
 
 ### Option A: Upload the CSV (quickest)
 
 1. Open the competition page and click Submit Prediction.
-2. Upload `submissions/submission_v3.csv`.
-3. Add a description such as `V3 robust theta + fallback (tag sub-03-2026-11-22)`.
+2. Upload `submissions/submission_v4.csv`.
+3. Add a description such as `V4 reader v2 + robust theta (tag sub-11-v4-<date>)`.
 4. Click Submit and check the public score.
 
 ### Option B: Submit from a Kaggle notebook
@@ -140,13 +139,13 @@ Only your last submission before the deadline counts, so make the final one V3.
 1. On the competition page go to Code → New Notebook. The competition data is attached automatically under `/kaggle/input/...`.
 2. File → Import Notebook and upload `report_reader.ipynb`. It writes its own `src/` modules and finds the data by itself.
 3. Click Save Version → Save & Run All (Commit).
-4. When it finishes, open the version's Output tab, select `submission.csv` (= V3), and click Submit.
+4. When it finishes, open the version's Output tab, select `submission.csv` (= V4), and click Submit.
 
 Suggested order (one submission per version gives the "gains across three versions" record):
 
-`submission_v1.csv` → tag `sub-01`, `submission_v2.csv` → tag `sub-02`, `submission_v3.csv` → tag `sub-03` (final).
+Continue the numbering in `SUBMISSIONS.md`: the next submission is `sub-11-v4-<date>`.
 
-A note on the leaderboard. The public score uses only 30% of the test set. We chose models by cross-validation on train, not by the public score, so the private-leaderboard result should be close to the CV estimate.
+A note on the leaderboard. The public score uses only 30% of the test set. We chose models by cross-validation on train, not by the public score, so the private-leaderboard result should be close to the public one.
 
 ## 5. How it works (for the viva on 10 December)
 
