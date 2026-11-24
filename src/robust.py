@@ -1,7 +1,7 @@
 """Robust fitting of linear-in-parameter formulas by RANSAC on relative error, then refit on inliers."""
 import numpy as np
 
-def ransac_rel(X, y, tol=0.02, iters=3000, seed=0, positive=True):
+def ransac_rel(X, y, tol=0.02, iters=3000, seed=0, positive=True, refit_tol=None):
     """Fit y ~ X @ theta minimising relative error; returns theta, inlier mask."""
     rng = np.random.default_rng(seed)
     n, p = X.shape
@@ -20,8 +20,9 @@ def ransac_rel(X, y, tol=0.02, iters=3000, seed=0, positive=True):
             best_in, best = k, th
     if best is None:
         return None, np.zeros(n, bool)
-    for _ in range(5):
-        inl = np.abs(Xs @ best - 1) < tol * 1.5
+    rt = refit_tol if refit_tol is not None else tol * 1.5
+    for _ in range(10):
+        inl = np.abs(Xs @ best - 1) < rt
         if inl.sum() < p: break
         best = np.linalg.lstsq(Xs[inl], np.ones(inl.sum()), rcond=None)[0]
     inl = np.abs(Xs @ best - 1) < tol
