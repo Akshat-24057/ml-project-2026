@@ -58,7 +58,7 @@ def extract(text):
             continue
         if fl == 'mixed':
             # attribute to the nearest org mention before the number
-            before = n['before']
+            before = n['sent'][:n['start']]
             pos_o = max([m.end() for o in others for m in re.finditer(r"\b%s\b" % re.escape(o), before)] + [-1])
             pos_m = max([m.end() for m in re.finditer(r"\b%s\b" % re.escape(main), before)] + [-1])
             if pos_o > pos_m: continue
@@ -70,12 +70,13 @@ def extract(text):
         if n['money']:
             per_q = bool(re.match(r"^\s*(?:per|/|a)\s*quintal", after, re.I)) or bool(re.search(r"per quintal", lab, re.I))
             per_a = bool(re.match(r"^\s*(?:per|/|an?)\s*acre", after, re.I)) or bool(re.search(r"per acre", lab, re.I))
-            if re.search(r"fertili[sz]er (?:alone|cost per acre)|fertili[sz]er[^.|]{0,30}component|component", ctx[-80:], re.I) and not re.search(r"covering seed", ctx[-80:], re.I):
+            cellpre = n['sent'][:n['start']].split('|')[-1] if n['is_row'] else ''
+            if re.search(r"fertili[sz]er (?:alone|cost per acre)|fertili[sz]er[^.|]{0,30}component|component", ctx[-80:] + ' ' + cellpre, re.I) and not re.search(r"covering seed", ctx[-80:] + cellpre, re.I):
                 continue
-            if re.search(r"subsid", ctx[-60:] + ' ' + after[:30], re.I) and not re.search(r"cultivation cost (?:per acre|averaged|was)", ctx[-40:], re.I):
+            if re.search(r"subsid", (lab if n['is_row'] else ctx[-60:]) + ' ' + after[:30], re.I) and not re.search(r"cultivation cost (?:per acre|averaged|was)", ctx[-40:], re.I):
                 if not orig: F['subsidy'].append(n['value'])
                 continue
-            if per_q or re.search(r"price|realis|MSP|support|mandi|modal|obtained|received", ctx[-70:], re.I) and n['value'] < 20000 and not per_a and not re.search(r"cost", ctx[-40:], re.I):
+            if per_q or re.search(r"price|realis|MSP|support|mandi|modal|obtained|received", ctx[-120:], re.I) and n['value'] < 20000 and not per_a and not re.search(r"cost", ctx[-40:], re.I):
                 # which price?  segment from previous number
                 seg_txt = lab if n['is_row'] else n['pre']
                 post = after
@@ -128,6 +129,7 @@ def extract(text):
                     elif re.search(r"(?:area of|acres) [^.]{0,10}$", n['pre']) and re.search(r"earlier|last|previous", after[:40], re.I): prev = True
                     elif re.search(r"last season|previous season|a season earlier|in 20\d\d", after[:30], re.I) and tt == 'prev': prev = True
                     if re.search(r"\bto\s*$|expanded to\s*$|revised to\s*$", n['pre'][-25:]): prev = False
+                if re.match(r"^\s*acres?(?: of \w+| under \w+)?\s*(?:this season|this year|in (?:the )?(?:kharif|rabi|current)|during the season)", after, re.I): prev = False
                 if orig: last_orig = 'area'; continue
                 F['area_prev' if prev else 'area'].append(v); continue
             if re.match(r"^\s*(?:quintals?)\b(?!\s*(?:per|an?)\s*acre)", after, re.I) or re.search(r"production[^|]*quintal", lab, re.I):
@@ -148,9 +150,10 @@ def features(text):
     F = extract(text)
     g = lambda k: F[k][-1] if F[k] else None
     y, area, prod = g('yield'), g('area'), g('prod')
-    if y is None and area and prod: y = prod / area
+    # prefer the more precise derived values when both pieces are printed (stated per-acre figures are rounded)
+    if area and prod and (y is None or abs(prod / area / y - 1) < 0.08): y = prod / area
     if area is None and y and prod: area = prod / y
     ca, ct = g('cost_acre'), g('cost_total')
-    if ca is None and ct and area: ca = ct / area
+    if ct and area and (ca is None or abs(ct / area / ca - 1) < 0.08): ca = ct / area
     return dict(yield_=y, price=g('price'), cost_acre=ca, area=area, prod=prod, msp=g('msp'), mandi=g('mandi'), cost_total=ct,
                 yield_prev=g('yield_prev')), F
