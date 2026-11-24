@@ -74,6 +74,8 @@ def extract(text):
     def is_rival_text(s):
         return any(re.search(r"\b%s\b" % re.escape(r), s) for r in rivals) or bool(re.search(r"\brival\b|\bpeer\b|competitor", s, re.I))
     facts = []   # (year, metric, value, kind)
+    orphans = []  # main-company figures whose year could not be resolved
+    cand_map = {}  # fact index -> candidate years (facts without an explicit year)
     seg_ys = []
     for sg in segs:
         st = sg['text']
@@ -305,10 +307,20 @@ def extract(text):
             if revised_inherit and not n['is_row'] and last_orig_year is not None and (nearest_year(n, s) is None or nearest_year(n, s) == last_orig_year):
                 year = last_orig_year
             if year is None and orig: continue
-            if year is None: continue
+            if year is None:
+                if metric in ('rev', 'opex', 'opprof', 'oploss', 'opex_pct') and not orig:
+                    orphans.append((metric, n['value']))
+                continue
             if revised_inherit and last_orig_relp: relp = True
             facts.append((year, metric, n['value'], ('row' if n['is_row'] else 'txt') + ('_relp' if relp else '') + (('@%d' % relp_alt) if (relp and relp_alt is not None and relp_alt != year) else '')))
-            seg_fact_idx.append((len(facts) - 1, (nearest_year(n, s) is not None) if not n['is_row'] else True))
+            _expl = (nearest_year(n, s) is not None and not relp) if not n['is_row'] else True
+            seg_fact_idx.append((len(facts) - 1, _expl))
+            if not _expl and isinstance(year, int):
+                cset = {year}
+                for c_ in (running_year, (running_year or 0) - 1, (running_year or 0) + 1, (max_year or 0) + 1, last_fact_year,
+                           (next_explicit[si] - 1) if si < len(next_explicit) and next_explicit[si] else None, relp_alt):
+                    if isinstance(c_, int) and 2000 < c_ < 2035: cset.add(c_)
+                cand_map[len(facts) - 1] = sorted(cset)
             seg_last_metric = metric
             last_fact_year = year
             last_fact_relp = relp
@@ -331,6 +343,8 @@ def extract(text):
             max_year = max([max_year or 0] + ysrow)
         if not sg['is_row'] and REL_FOLLOW.search(s) and not ys and running_year and not re.match(r"^(?:-\s*)?The following year[^.]{0,3}[,:]", s):
             running_year = running_year + 1
+    extract.orphans = orphans
+    extract.cand_map = cand_map
     return facts, main, rivals
 
 def seg_years(s, skip_base=True):
@@ -400,6 +414,37 @@ def explicit_max_year(text):
                 best = y if best is None else max(best, y)
     return best
 
+def compute(facts):
+    by = {}
+    for y, m, v, k in facts:
+        by.setdefault(y, {}).setdefault(m, []).append(v)
+    years = sorted(by)
+    if not years: return {}, [], {}, {}
+    g = lambda y, m: (by.get(y, {}).get(m) or [None])[-1]
+    rev = {y: g(y, 'rev') for y in years}
+    # derive revenue from growth
+    for _ in range(2):
+        for y in years:
+            if rev.get(y) is None and rev.get(y - 1) is not None:
+                gp = g(y, 'growth'); gn = g(y, 'growth_neg')
+                if gp is not None: rev[y] = rev[y - 1] * (1 + gp / 100)
+                elif gn is not None: rev[y] = rev[y - 1] * (1 - gn / 100)
+            if rev.get(y) is None and rev.get(y + 1) is not None:
+                gp = g(y + 1, 'growth'); gn = g(y + 1, 'growth_neg')
+                if gp is not None: rev[y] = rev[y + 1] / (1 + gp / 100)
+                elif gn is not None: rev[y] = rev[y + 1] / (1 - gn / 100)
+    prof = {}
+    for y in years:
+        op = g(y, 'opprof'); ol = g(y, 'oploss'); ox = g(y, 'opex'); pc = g(y, 'opex_pct')
+        r = rev.get(y)
+        if op is not None: prof[y] = op
+        elif ol is not None: prof[y] = -ol
+        elif r is not None and ox is not None: prof[y] = r - ox
+        elif r is not None and pc is not None: prof[y] = r * (1 - pc / 100)
+    ymax = max([y for y in years if any(k in by[y] for k in ('rev', 'opex', 'opprof', 'oploss', 'opex_pct', 'growth', 'growth_neg'))] or [max(years)])
+    last3 = [ymax - 2, ymax - 1, ymax]
+    return prof, last3, by, rev
+
 def features(text):
     facts, main, rivals = extract(text)
     ex = [y for y, m, v, k in facts if y not in ('LATEST', 'FOLLOW')]
@@ -434,33 +479,46 @@ def features(text):
                     y = alt
             newf.append((y, m, v, k))
         facts = newf
-    by = {}
-    for y, m, v, k in facts:
-        by.setdefault(y, {}).setdefault(m, []).append(v)
-    years = sorted(by)
-    if not years: return dict(profits=None, years=None), facts
-    g = lambda y, m: (by.get(y, {}).get(m) or [None])[-1]
-    rev = {y: g(y, 'rev') for y in years}
-    # derive revenue from growth
-    for _ in range(2):
-        for y in years:
-            if rev.get(y) is None and rev.get(y - 1) is not None:
-                gp = g(y, 'growth'); gn = g(y, 'growth_neg')
-                if gp is not None: rev[y] = rev[y - 1] * (1 + gp / 100)
-                elif gn is not None: rev[y] = rev[y - 1] * (1 - gn / 100)
-            if rev.get(y) is None and rev.get(y + 1) is not None:
-                gp = g(y + 1, 'growth'); gn = g(y + 1, 'growth_neg')
-                if gp is not None: rev[y] = rev[y + 1] / (1 + gp / 100)
-                elif gn is not None: rev[y] = rev[y + 1] / (1 - gn / 100)
-    prof = {}
-    for y in years:
-        op = g(y, 'opprof'); ol = g(y, 'oploss'); ox = g(y, 'opex'); pc = g(y, 'opex_pct')
-        r = rev.get(y)
-        if op is not None: prof[y] = op
-        elif ol is not None: prof[y] = -ol
-        elif r is not None and ox is not None: prof[y] = r - ox
-        elif r is not None and pc is not None: prof[y] = r * (1 - pc / 100)
-    ymax = max([y for y in years if any(k in by[y] for k in ('rev', 'opex', 'opprof', 'oploss', 'opex_pct', 'growth', 'growth_neg'))] or [max(years)])
-    last3 = [ymax - 2, ymax - 1, ymax]
+    cand_map = dict(getattr(extract, 'cand_map', {}))
+    orph = list(getattr(extract, 'orphans', []))
+    base_facts = list(facts)
+    # orphans join the search as facts with every plausible year as candidate
+    ex_years = [y for y, m, v, k in base_facts if isinstance(y, int)]
+    if ex_years and orph:
+        lo, hi = min(ex_years), max(ex_years)
+        for m, v in orph:
+            cand_map[len(base_facts)] = [None] + list(range(lo, hi + 2))
+            base_facts.append((None, m, v, 'orphan'))
+    def assemble(fs):
+        return [f for f in fs if f[0] is not None]
+    def score(fs):
+        prof, last3, by, rev = compute(assemble(fs))
+        filled = sum(prof.get(y) is not None for y in last3)
+        conflicts = 0
+        for y, d in by.items():
+            for m, vals in d.items():
+                u = []
+                for v in vals:
+                    if not any(abs(v - w) <= 0.01 * max(abs(w), 1) for w in u): u.append(v)
+                conflicts += len(u) - 1
+        dev = sum(1 for idx, f in enumerate(fs) if idx in cand_map and f[0] != (facts[idx][0] if idx < len(facts) else None))
+        return 3 * filled - 1.0 * conflicts - 0.3 * dev
+    cur = list(base_facts)
+    best = score(cur)
+    for _ in range(3):
+        improved = False
+        for idx, cands in cand_map.items():
+            y0, m0, v0, k0 = cur[idx]
+            for c in cands:
+                if c == y0: continue
+                trial = list(cur); trial[idx] = (c, m0, v0, k0)
+                sc = score(trial)
+                if sc > best + 1e-9:
+                    best, cur, improved = sc, trial, True
+                    y0 = c
+        if not improved: break
+    facts = assemble(cur)
+    prof, last3, by, rev = compute(facts)
+    if not last3: return dict(profits=None, years=None, partial=None), facts
     p = [prof.get(y) for y in last3]
     return dict(profits=p if all(v is not None for v in p) else None, partial=p, years=last3, rev=rev, prof=prof), facts
