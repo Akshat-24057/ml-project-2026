@@ -30,7 +30,7 @@ def words_to_digits(text):
 SCALE = {'crore':1e7,'cr':1e7,'crores':1e7,'lakh':1e5,'lakhs':1e5,'lac':1e5,'million':1e6,'mn':1e6,
          'billion':1e9,'bn':1e9,'thousand':1e3}
 
-NUM = r"\d[\d,]*(?:\.\d+)?|\.\d+"
+NUM = r"\d(?:[\d,]*\d)?(?:\.\d+)?|\.\d+"
 MONEY_RE = re.compile(
     r"(?P<cur>(?<![A-Za-z])(?:R[sS]\.?|INR|₹)\s*)?(?P<num>%s)\s*(?P<scale>crores?|cr\b\.?|lakhs?|lac\b|million|mn\b|billion|bn\b|thousand)?(?P<rup>\s*rupees)?"
     r"(?P<pct>\s*(?:%%|per\s*cent|percent))?" % NUM, re.I)
@@ -57,6 +57,10 @@ def extract_numbers(text):
                         pct=bool(m.group('pct')), scale=sc))
     return out
 
+_num_thousand = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s+thousand\b", re.I)
+
 def normalise(text):
-    t = words_to_digits(text)
+    t = _num_thousand.sub(lambda m: ('%g' % (float(m.group(1).replace(',', '')) * 1000)), text)
+    t = words_to_digits(t)
+    t = re.sub(r"(\d[\d,]*(?:\.\d+)?) 1000\b", lambda m: ('%g' % (float(m.group(1).replace(',', '')) * 1000)), t)
     return t
