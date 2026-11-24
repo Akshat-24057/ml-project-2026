@@ -93,12 +93,13 @@ class FormulaModel:
             if t == 'hosp':
                 m = Y > 0; X, Y = X[m], np.log(Y[m] * 1e3)
                 if self.robust:
-                    th, _ = ransac_rel(X, Y, tol=0.004, positive=False)   # ~0.4% of log scale ~ 1-2% relative
+                    # log-scale residuals: RANSAC with a tight band, final least squares on all reports within ~5%
+                    th, _ = ransac_rel(X, Y, tol=0.004, positive=False, refit_tol=0.05 / 12)
                 else:
                     th = np.linalg.lstsq(X, Y, rcond=None)[0]
             else:
                 if self.robust:
-                    th, _ = ransac_rel(X, Y, tol=self.tol)
+                    th, _ = ransac_rel(X, Y, tol=self.tol, refit_tol=0.05)
                     if th is None: th = np.linalg.lstsq(X, Y, rcond=None)[0]
                 else:
                     th = np.linalg.lstsq(X, Y, rcond=None)[0]
