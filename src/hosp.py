@@ -20,7 +20,7 @@ def neighbour_flags(segs, text):
     for sg in segs:
         s = sg['text']
         f = any(nm in s for nm in names) or bool(re.search(r"sister (?:hospital|facility|institution)|partner hospital", s, re.I))
-        if not f and prev and re.match(r"^(?:In [^,]{0,40}?,? )?(?:it|its|It|Its|The sister|That hospital|These)\b", s):
+        if not f and prev and re.match(r"^(?:(?:In|For|During|Over|Across) [^,]{0,40}?,? )?(?:it|its|It|Its|The sister|That hospital|These|There)\b", s):
             f = True
         if not f and prev and re.match(r"^(?:In [\w\s-]{0,40} it\b)", s):
             f = True
