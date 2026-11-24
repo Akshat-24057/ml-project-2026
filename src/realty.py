@@ -40,9 +40,12 @@ CUES = [('U', r"unsold|unbooked|remain(?:ing)? (?:unsold|available)|still availa
 def count_cat(n, lab):
     if n['is_row']:
         best, bp = None, -1
-        for name, rx in CUES:
-            for m in re.finditer(rx, lab, re.I):
-                if m.end() > bp: bp, best = m.end(), name
+        for L in ((lab or ''), (n['colhead'] or '')):
+            for name, rx in CUES:
+                for m in re.finditer(rx, L, re.I):
+                    if m.end() > bp: bp, best = m.end(), name
+            if best: break
+        lab = (lab or '') + ' ' + (n['colhead'] or '')
         if best is None and re.search(r"apartments|units", lab, re.I): best = 'T'
         return best
     pre = re.split(r"[,;:]\s(?!\d)", n['pre'])[-1] if not re.search(r"[:]\s*$", n['pre']) else n['pre'].split(';')[-1]
@@ -55,6 +58,11 @@ def count_cat(n, lab):
         for name, rx in CUES[:2]:
             if re.search(rx, clause, re.I) and not re.search(r"total", clause, re.I): return name
     if best: return best
+    mlab = re.match(r"^([^:|]{3,70}):", n['sent'])
+    if mlab and mlab.end() <= n['start']:
+        for name, rx in CUES:
+            if re.search(rx, mlab.group(1), re.I): return name
+        if re.search(r"apartments|units", mlab.group(1), re.I): return 'T'
     after = re.split(r"[;.]|\d", n['after'])[0]
     best, bp = None, 10**9
     for name, rx in CUES:
@@ -67,17 +75,19 @@ def count_cat(n, lab):
 def extract(text):
     t, segs, recs = numbers_in_segments(text)
     oflags, names = other_flags(segs, t)
+    pnames = project_names(t)
     F = {k: [] for k in ['T', 'B', 'Bpct', 'U', 'towers', 'floors', 'perfloor', 'P', 'PL', 'R', 'RL', 'S', 'C',
                          'T2', 'B2', 'Bpct2', 'U2', 'P2', 'PL2', 'land']}
     last_orig = None
     for n in recs:
         if oflags[n['seg']]: continue
-        labfull = ((n['colhead'] or '') + ' ' + (n['label'] or '') + ' ' + ' '.join(n['header'] or [])) if n['is_row'] else ''
+        labfull = ((n['colhead'] or '') + ' ' + (n['label'] or '') + ' ' + ((n['header'] or [''])[0] or '')) if n['is_row'] else ''
+        labph = ((n['colhead'] or '') + ' ' + (n['label'] or '')) if n['is_row'] else ''
         lab = (n['label'] or '') if n['is_row'] else ''
         if n['is_row'] and (any(nm in labfull for nm in names) or re.search(r"previous|sister|other (?:project|development)|earlier project", labfull, re.I)): continue
         ctx_local = lab if n['is_row'] else (n['pre'][-110:])
         sent = n['sent']
-        ph2 = bool(PHASE2.search(labfull)) if n['is_row'] else bool(PHASE2.search(n['before'][-160:] + ' ' + n['after'][:40]))
+        ph2 = bool(PHASE2.search(labph)) if n['is_row'] else bool(PHASE2.search(n['before'][-160:] + ' ' + n['after'][:40]))
         if not n['is_row'] and not ph2 and PHASE2.search(sent) and not re.search(r"\bfirst phase|phase 1\b", n['before'][-80:]):
             # number in a sentence that talks about the second phase only after it -> check order
             m = PHASE2.search(sent)
@@ -98,15 +108,27 @@ def extract(text):
                 if not orig: F['C'].append(n['value'])
                 continue
             pre = lab if n['is_row'] else n['pre'][-100:]
+            pre = re.sub(r"not (?:the )?(?:current|present)|not current", " ", pre, flags=re.I)
             post = '' if n['is_row'] else after[:45]
             LC = r"launch|earlier and lower|early,? lower|initial|\bthen\b|opening|first offered|came to market|opened for sales"
             CC = r"current|today|now\b|at present|presently|selling rate|holds|in force"
             lpos = max([m.end() for m in re.finditer(LC, pre, re.I)] + [-1])
             cpos = max([m.end() for m in re.finditer(CC, pre, re.I)] + [-1])
+            if lpos < 0 and cpos < 0 and not n['is_row']:
+                bb = n['before'][-120:]
+                lpos = max([m.end() for m in re.finditer(LC, bb, re.I)] + [-1])
+                cpos = max([m.end() for m in re.finditer(CC, bb, re.I)] + [-1])
             launch = lpos > cpos
-            if post:
-                ml = re.search(r"\b(?:at launch|launch|then\b|earlier and lower)", post[:30], re.I)
-                mc = re.search(r"\b(?:today|now|at present|currently|current)\b", post[:30], re.I)
+            to_trans = bool(re.search(r"\bto\s*$", n['pre'])) and not n['is_row']
+            if to_trans: launch = False
+            UNIT_ = r"^\s*(?:per (?:sq\.? ?ft|square f(?:oo|ee)t|unit|apartment)\s*,?\s*)?(?:each\s*)?(?:average\s*)?"
+            if post and re.match(UNIT_ + r"(?:at launch|at the time of launch|when (?:it )?launched|soon after launch|then\b|when (?:the project |it )?(?:first )?(?:opened|launched|was launched|came to market))", post, re.I):
+                launch = True
+            elif post and re.match(UNIT_ + r"(?:now|today|currently|at present)\b", post, re.I):
+                launch = False
+            elif post and ((lpos < 0 and cpos < 0) or to_trans):
+                ml = re.search(r"\b(?:at launch|at the time of launch|when (?:it )?launched|then\b|earlier and lower)", post[:30], re.I)
+                mc = re.search(r"\b(?:today|now|at present|currently)\b", post[:30], re.I)
                 if ml and (not mc or ml.start() < mc.start()) and re.match(r"^[^.;,]{0,25}$", post[:ml.start()]): launch = True
                 elif mc and (not ml or mc.start() < ml.start()) and re.match(r"^[^.;,]{0,25}$", post[:mc.start()]): launch = False
             if orig:
@@ -118,17 +140,21 @@ def extract(text):
             if ph2 and k in ('P', 'PL'): k = k + '2'
             F[k].append(n['value'])
         elif n['pct']:
-            if re.search(r"book|sold", lab + ' ' + n['pre'][-60:] + ' ' + n['after'][:40], re.I):
+            if re.search(r"book|sold", lab + ' ' + n['pre'][-60:] + ' ' + n['after'][:70], re.I):
                 F['Bpct2' if ph2 else 'Bpct'].append(n['value'])
         else:
             v = n['value']
             if v < 2: continue
+            for _nm in pnames: lab = lab.replace(_nm, ' ')
             after = n['after'][:50]
+            mlab = re.match(r"^\s*([A-Za-z][^:|]{2,70}):\s*$", n['pre']) if not n['is_row'] and n['pre'] is not None and n['start'] == len(n['pre']) else None
+            if mlab and not lab:
+                lab = mlab.group(1)
             ctx = lab if n['is_row'] else n['pre'][-80:]
             if re.match(r"^\s*(?:acres?)", after) or re.search(r"land parcel|acres", lab, re.I):
                 F['land'].append(v); continue
             if re.match(r"^\s*(?:sq|square)", after, re.I) or re.search(r"size|square feet|sq ft", lab, re.I):
-                if re.search(r"clubhouse", ctx + after, re.I): continue
+                if re.search(r"clubhouse", ctx[-40:] + after[:15], re.I): continue
                 if re.search(r"clubhouse", lab, re.I): continue
                 F['S'].append(v); continue
             if re.search(r"pool|clubhouse|registration|RERA|floor plan", lab + ' ' + after[:25] + ' ' + ctx[-25:], re.I): continue
