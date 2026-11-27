@@ -6,7 +6,7 @@ REL_PREV = re.compile(r"(year (?:immediately |just )?(?:before|preceding)|a year
                       r"prior year|comparison year|last season|last year|preceding|baseline|earlier year|"
                       r"before the period under review|season before|launch)", re.I)
 ORIG = re.compile(r"((?:first|initially) noted[^.]{0,60}|(?:earlier|original|previous) (?:figure|number|price|count|estimate)[^.]{0,30}(?:reported|stated|given|put) (?:as|at)\s*|replaces? the (?:original|earlier)(?: [\w-]+){0,4}? (?:of|at)\s*(?:Rs\.?|INR|₹)?\s*|earlier (?:disclosure|filing|report|statement)[^.]{0,30}(?:put|gave|showed|reported|stated)[^.]{0,25}|previously (?:reported|stated|put|given)[^.]{0,15}|(?:first|initially|originally)\s+(?:been\s+)?(?:reported|stated|announced|published|recorded|given|shown|put|presented|disclosed|estimated)|"
-                  r"provisional(?:ly)?|earlier (?:reported|stated) (?:as|at)|reported earlier as|preliminary)\b[^.]{0,40}$", re.I)
+                  r"provisional(?:ly)?|earlier (?:reported|stated) (?:as|at)|reported earlier as|preliminary)\b[^.]{0,60}$", re.I)
 REVISED = re.compile(r"(revis|correct|restat|replac|amend|updat|true (?:count|figure|number|total)|actual (?:count|figure|number)|later showed|reconcil)", re.I)
 
 POST_ORIG = re.compile(r"^[^.;]{0,15}?,?\s*but (?:that|the|this) (?:figure|number|count|total|amount|price|value) (?:was|has been) (?:later |since |subsequently )?(?:revised|corrected|restated|superseded|replaced)|^[^.;]{0,25}?(?:was|has been) (?:later|subsequently) (?:revised|corrected|restated)|^[^.;]{0,25}?(?:was|were|had been)\s+(?:reported\s+)?(?:first|originally|initially)\s+(?:reported|stated|given)|^[^.;]{0,25}?(?:was|were)\s+reported\s+originally|^[^.;]{0,30}?\b(?:has|have)\s+(?:since\s+)?been\s+(?:revised|superseded|replaced|corrected|restated)|^[^.;]{0,20}?\(original(?:ly)?|^[^.;|]{0,30}original superseded", re.I)
@@ -60,7 +60,7 @@ def time_tag(n, cur_year, segs=None):
     if y > cur_year: return 'fut', y
     return 'cur', y
 
-NEG = re.compile(r"\bnot\s+(?:be\s+)?(?:(?:counted|included|treated|read|considered|classed|reported)\s+)?(?:(?:within|in|as|part\s+of|under)\s+)?(?:(?:the|a|an|its|our)\s+)?(?:(?:total|overall|core)\s+)?$", re.I)
+NEG = re.compile(r"(?:\bnot\s+(?:be\s+)?(?:(?:counted|included|treated|read|considered|classed|reported)\s+)?(?:(?:within|in|as|part\s+of|under)\s+)?|\b(?:unrelated|not related) to\s+)(?:(?:the|a|an|its|our)\s+)?(?:(?:total|overall|core)\s+)?(?:(?:admissions|beds|outpatient|surplus) or\s+)?$", re.I)
 
 def bind_category(n, cats, next_start=None):
     """cats: list of (name, regex). Post-binding ('Rs X earned from KEY'), else last keyword in pre, else label."""
@@ -72,17 +72,24 @@ def bind_category(n, cats, next_start=None):
         best, bpos = None, -1
         for name, rx in cats:
             for m in re.finditer(rx, txt, re.I):
-                if NEG.search(txt[max(0, m.start() - 40):m.start()]):
+                # the figure directly follows the keyword ('... total patient revenue of Rs X'): it is that quantity
+                _direct = txt is n.get('pre') and bool(re.match(r"^\s*(?:revenue|income|earnings)?\s*(?:of|was|were|is|at|stood at|came to|totall?ed|amounted to|reached)?\s*$", txt[m.end():], re.I))
+                if NEG.search(txt[max(0, m.start() - 40):m.start()]) and not _direct:
                     continue
-                if re.search(r"(?:stream|line|item|figure|separate|distinct|different|apart)(?: \w+)? (?:from|than) (?:the |its )?$", txt[max(0, m.start() - 30):m.start()], re.I) and not re.search(r"\b(?:which|whose)\b", txt[m.end():]):
+                if re.search(r"(?:stream|line|item|figure|separate|distinct|different|apart)(?: \w+)? (?:from|than) (?:the |its )?$", txt[max(0, m.start() - 30):m.start()], re.I) and not re.search(r"\b(?:which|whose|where)\b", txt[m.end():]) \
+                        and not _direct:
                     continue
                 if m.end() >= bpos:
                     bpos, best = m.end(), name
         return best
-    best = (scan(n['label'] or '') or scan(n['colhead'] or '')) if n['is_row'] else scan(n['pre'])
+    if n['is_row']:
+        cells_before = ' '.join(c for c in n['sent'][:n['start']].split('|') if c.strip() and c.strip() != (n['label'] or '').strip())
+        best = scan(n['label'] or '') or scan(cells_before) or scan(n['colhead'] or '')
+    else:
+        best = scan(n['pre'])
     if best: return best, 'pre'
     if not n['is_row']:
-        best = scan(n['before'])
+        best = scan(n['before']) or scan(n['sent'][:n['start']])
         if best: return best, 'before'
     return None, None
 
