@@ -17,9 +17,14 @@ def neighbour_flags(segs, text):
     names = set(m.group(0) for m in re.finditer(r"\b(?:Sister|Partner) (?:[A-Z][a-z]+ ){0,3}(?:Hospital|Healthcare|Medical Centre|Institute)\b", text))
     flags = []
     prev = False
+    sec_neigh = False
     for sg in segs:
         s = sg['text']
         f = any(nm in s for nm in names) or bool(re.search(r"sister (?:hospital|facility|institution)|partner hospital", s, re.I))
+        if not sg['is_row'] and re.fullmatch(r"\*\*[^*]+\*\*", s.strip()):
+            sec_neigh = bool(re.match(r"^\*\*\s*(?:The\s+|Our\s+)?(?:Sister|Partner|Peer|Neighbour|Neighbouring|Previous|Other|Earlier)\b", s.strip(), re.I)) and sg is not segs[0]      # a bold section header about the sister/partner hospital covers the lines under it
+        elif sec_neigh:
+            f = True
         if not f and prev and re.match(r"^(?:(?:In|For|During|Over|Across) [^,]{0,40}?,? )?(?:it|its|It|Its|The sister|That hospital|These|There)\b", s):
             f = True
         if not f and prev and re.match(r"^(?:In [\w\s-]{0,40} it\b)", s):
@@ -42,7 +47,7 @@ def nonmoney_cat(n):
         return best
     a = n['after'][:40]
     for name, rx in NM_CATS:
-        if re.match(r"^\s*(?:[\w-]+\s+){0,2}?(?:%s)" % rx, a, re.I):
+        if re.match(r"^\s*(?:[A-Za-z-]+\s+){0,2}?(?:%s)" % rx, a, re.I):
             return name
     best, bp = None, -1
     txt = n['pre'] if re.search(r"[a-z]{3}", n['pre']) else n['before']
@@ -71,6 +76,16 @@ def extract(text):
         ctx = (n['label'] or '') + ' ' + n['pre']
         if n['money']:
             cat, how = bind_category(n, H_CATS)
+            if cat is None and not n['is_row'] and n['seg'] > 0 and re.match(r"^(?:A:\s*)?(?:It|This|That|The (?:figure|number|amount|total|hospital|institute|trust))\b", n['sent']) \
+                    and (is_original(n) or REVISED.search(n['pre'])):
+                for back in (1, 2):
+                    if n['seg'] - back < 0: break
+                    pt = segs[n['seg'] - back]['text']
+                    c2 = None; bp = -1
+                    for name, rx in H_CATS:
+                        for m in re.finditer(rx, pt, re.I):
+                            if m.end() >= bp: bp, c2 = m.end(), name
+                    if c2: cat = c2; break
             if is_original(n):
                 last_orig_cat = cat; continue
             if (cat is None or how == 'before') and REVISED.search(n['pre']) and last_orig_cat:
@@ -99,7 +114,11 @@ def extract(text):
             if cat == 'beds': F['beds'].append(n['value']); continue
             if cat != 'adm': continue
             lab = n['label'] or ''
-            freq_ctx = (lab + ' ' + (n['colhead'] or '') + ' ' + n['after'][:25]) if n['is_row'] else (n['after'][:45] + ' ' + n['before'][-70:])
+            # frequency words that belong to the previous figure ('139 per day ..., against N') do not apply here
+            _pre_own = re.sub(r"^\s*(?:inpatient\s+)?(?:admissions\s+)?(?:per day|a day|daily|every day|each day|per month|a month|monthly|each month|every month)\b[^,;]*[,;]?", " ", n['pre'], flags=re.I) if n['pre'] is not None else ''
+            freq_ctx = (lab + ' ' + (n['colhead'] or '') + ' ' + n['after'][:25]) if n['is_row'] else (n['after'][:45] + ' ' + (_pre_own[-70:] if _pre_own.strip() else n['before'][-70:]))
+            if not n['is_row'] and re.match(r"^[^.;,\d]{0,30}?\b(?:in the (?:previous|prior|preceding) year|a year earlier|the year before|in the year before)", n['after'][:60], re.I):
+                tt = 'prev'
             if tt == 'prev': F['adm_prev'].append(n['value']); continue
             if re.search(r"per day|a day|daily|every day|each day", freq_ctx, re.I): F['adm_day'].append(n['value'])
             elif re.search(r"per month|a month|monthly|each month|every month", freq_ctx, re.I): F['adm_month'].append(n['value'])
