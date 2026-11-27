@@ -2,10 +2,10 @@
 import re
 from textutil import find_years
 
-REL_PREV = re.compile(r"(a year earlier|year earlier|previous (?:year|season|financial year|fiscal)|the year before|a season earlier|"
+REL_PREV = re.compile(r"(year (?:immediately |just )?(?:before|preceding)|a year earlier|year earlier|previous (?:year|season|financial year|fiscal)|the year before|a season earlier|"
                       r"prior year|comparison year|last season|last year|preceding|baseline|earlier year|"
                       r"before the period under review|season before|launch)", re.I)
-ORIG = re.compile(r"((?:earlier|original|previous) (?:figure|number|price|count|estimate)[^.]{0,30}(?:reported|stated|given|put) (?:as|at)\s*|replaces? the (?:original|earlier)(?: [\w-]+){0,4}? (?:of|at)\s*(?:Rs\.?|INR|₹)?\s*|earlier (?:disclosure|filing|report|statement)[^.]{0,30}(?:put|gave|showed|reported|stated)[^.]{0,25}|previously (?:reported|stated|put|given)[^.]{0,15}|(?:first|initially|originally)\s+(?:been\s+)?(?:reported|stated|announced|published|recorded|given|shown|put|presented|disclosed|estimated)|"
+ORIG = re.compile(r"((?:first|initially) noted[^.]{0,60}|(?:earlier|original|previous) (?:figure|number|price|count|estimate)[^.]{0,30}(?:reported|stated|given|put) (?:as|at)\s*|replaces? the (?:original|earlier)(?: [\w-]+){0,4}? (?:of|at)\s*(?:Rs\.?|INR|₹)?\s*|earlier (?:disclosure|filing|report|statement)[^.]{0,30}(?:put|gave|showed|reported|stated)[^.]{0,25}|previously (?:reported|stated|put|given)[^.]{0,15}|(?:first|initially|originally)\s+(?:been\s+)?(?:reported|stated|announced|published|recorded|given|shown|put|presented|disclosed|estimated)|"
                   r"provisional(?:ly)?|earlier (?:reported|stated) (?:as|at)|reported earlier as|preliminary)\b[^.]{0,40}$", re.I)
 REVISED = re.compile(r"(revis|correct|restat|replac|amend|updat|true (?:count|figure|number|total)|actual (?:count|figure|number)|later showed|reconcil)", re.I)
 
@@ -43,8 +43,7 @@ def time_tag(n, cur_year, segs=None):
     if not toks and all_toks:
         # sentence-level scope, e.g. "In FY21, revenue was X, and N admissions that year"
         toks = [t for t in all_toks if t[1] <= pos]
-    if any(t[1] <= pos for t in toks):
-        toks = [t for t in toks if t[1] <= pos or not re.search(r"[,;]", s[n['end']:t[0]])]
+    toks = [t for t in toks if t[1] <= pos or not re.search(r"[,;]", s[n['end']:t[0]])]
     # relative markers after the number must be in the same clause
     toks = [t for t in toks if not (t[0] >= n['end'] and t[2] == 'prev' and re.search(r"[,;]", s[n['end']:t[0]]))]
     if not toks:
@@ -75,7 +74,7 @@ def bind_category(n, cats, next_start=None):
             for m in re.finditer(rx, txt, re.I):
                 if NEG.search(txt[max(0, m.start() - 40):m.start()]):
                     continue
-                if re.search(r"(?:stream|line|item|figure|separate|distinct|different|apart)(?: \w+)? (?:from|than) (?:the |its )?$", txt[max(0, m.start() - 30):m.start()], re.I) and not re.search(r"\bwhich (?:brought|earned|contributed|came|generated|was|were)", txt[m.end():]):
+                if re.search(r"(?:stream|line|item|figure|separate|distinct|different|apart)(?: \w+)? (?:from|than) (?:the |its )?$", txt[max(0, m.start() - 30):m.start()], re.I) and not re.search(r"\b(?:which|whose)\b", txt[m.end():]):
                     continue
                 if m.end() >= bpos:
                     bpos, best = m.end(), name
