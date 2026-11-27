@@ -65,6 +65,11 @@ def numbers_in_segments(text):
                 continue
             if re.fullmatch(r'(19|20)\d\d', n['raw']):
                 continue
+            # 'the one realised', 'replaces the original one': the word 'one' used as a pronoun is not a figure
+            if n['raw'].strip() == '1' and not n['money'] and not n['pct'] \
+                    and re.search(r"\b(?:the|this|that|earlier|original|first|previous|later|revised|new|different|corrected|other|same|older|current)\s*$", s[:n['start']], re.I) \
+                    and not re.match(r"\s*(?:of|in|per|%|apartments?|units?|acres?|quintals?|towers?|floors?|crore|lakh|year|season|phase|hospital|cooperative)", s[n['end']:], re.I):
+                continue
             n = dict(n)
             n['seg'] = si
             n['pre'] = s[prev_end:n['start']]

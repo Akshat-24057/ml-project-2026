@@ -17,3 +17,4 @@
 | sub-13-v6-2026-11-24 | 2026-11-24 | V6 + candidate-year search (company) | ≈0.51 | 0.88333 |
 | sub-14-v7-2026-11-27 | 2026-11-27 | V7 reader fixes (all four report types) | 0.522 | 0.89166 |
 | sub-15-v8-2026-11-27 | 2026-11-27 | V8 reading gaps closed | 0.531 | 0.96111 |
+| sub-16-v9-2026-11-27 | 2026-11-27 | V9 figure roles fixed | 0.538 | 0.99166 |

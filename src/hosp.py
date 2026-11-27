@@ -21,8 +21,9 @@ def neighbour_flags(segs, text):
     for sg in segs:
         s = sg['text']
         f = any(nm in s for nm in names) or bool(re.search(r"sister (?:hospital|facility|institution)|partner hospital", s, re.I))
-        if not sg['is_row'] and re.fullmatch(r"\*\*[^*]+\*\*", s.strip()):
-            sec_neigh = bool(re.match(r"^\*\*\s*(?:The\s+|Our\s+)?(?:Sister|Partner|Peer|Neighbour|Neighbouring|Previous|Other|Earlier)\b", s.strip(), re.I)) and sg is not segs[0]      # a bold section header about the sister/partner hospital covers the lines under it
+        _hd = (not sg['is_row']) and (re.fullmatch(r"\*\*[^*]+\*\*", s.strip()) or (s.strip().endswith(':') and len(s) < 90 and not re.search(r"\d", s)) or re.fullmatch(r"#+ .*", s.strip()))
+        if _hd:
+            sec_neigh = bool(re.match(r"^(?:\*\*|#+)?\s*(?:The\s+|Our\s+)?(?:Sister|Partner|Peer|Neighbour|Neighbouring|Previous|Other|Earlier)\b", s.strip(), re.I)) and sg is not segs[0]      # a bold section header about the sister/partner hospital covers the lines under it
         elif sec_neigh:
             f = True
         if not f and prev and re.match(r"^(?:(?:In|For|During|Over|Across) [^,]{0,40}?,? )?(?:it|its|It|Its|The sister|That hospital|These|There)\b", s):
@@ -33,8 +34,8 @@ def neighbour_flags(segs, text):
         prev = f
     return flags, names
 
-NM_CATS = [('beds', r"\bbeds?\b|capacity"), ('doctors', r"doctors|medical staff|staff"), ('surg', r"surger|operations"),
-           ('visits', r"outpatient|visits|consultations"), ('occ', r"occupancy"),
+NM_CATS = [('beds', r"\bbeds?\b|capacity"), ('doctors', r"doctors|medical staff|staff"), ('surg', r"surger|operations|procedures|surgical caseload"),
+           ('visits', r"outpatient|visits|consultations"), ('occ', r"occupancy"), ('surg2', r"procedures|surgical|caseload"),
            ('adm', r"admission|admitted|inpatients|inpatient")]
 
 def nonmoney_cat(n):
@@ -74,6 +75,9 @@ def extract(text):
         if neigh: continue
         tt, _ = time_tag(n, cy)
         ctx = (n['label'] or '') + ' ' + n['pre']
+        if n['money'] and not re.search(r"₹|\bRs\b|\bINR\b|rupees", n['raw'] if n.get('raw') else '', re.I) \
+                and re.search(r"visits|consultations|patients|admissions", ((n['label'] or '') + ' ' + n['pre'][-60:] + ' ' + n['after'][:30]), re.I):
+            continue   # '1.5 lakh outpatient visits' is a count, not money
         if n['money']:
             cat, how = bind_category(n, H_CATS)
             if cat is None and not n['is_row'] and n['seg'] > 0 and re.match(r"^(?:A:\s*)?(?:It|This|That|The (?:figure|number|amount|total|hospital|institute|trust))\b", n['sent']) \

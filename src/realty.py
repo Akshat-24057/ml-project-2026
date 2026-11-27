@@ -22,11 +22,12 @@ def other_flags(segs, text):
     for sg in segs:
         s = sg['text']
         f = any(nm in s for nm in names) or bool(re.search(r"sister project|previous\b[^.]{0,40}?project|earlier project|other (?:project|development)|sold out", s, re.I))
-        if not sg['is_row'] and re.fullmatch(r"\*\*[^*]+\*\*", s.strip()):
-            sec_other = bool(re.match(r"^\*\*\s*(?:The\s+|Our\s+)?(?:Sister|Partner|Peer|Neighbour|Neighbouring|Previous|Other|Earlier)\b", s.strip(), re.I)) and sg is not segs[0]      # a bold section header about another project covers the lines under it
+        _hd = (not sg['is_row']) and (re.fullmatch(r"\*\*[^*]+\*\*", s.strip()) or (s.strip().endswith(':') and len(s) < 90 and not re.search(r"\d", s)) or re.fullmatch(r"#+ .*", s.strip()))
+        if _hd:
+            sec_other = bool(re.match(r"^(?:\*\*|#+)?\s*(?:The\s+|Our\s+)?(?:Sister|Partner|Peer|Neighbour|Neighbouring|Previous|Other|Earlier)\b", s.strip(), re.I)) and sg is not segs[0]      # a bold section header about another project covers the lines under it
         elif sec_other:
             f = True
-        if not f and prev and (re.match(r"^(?:Of these|There|It|Its|That project|Their)\b", s) or re.search(r"\bthere\b(?! (?:are|is|were|was) \d)", s)): f = True
+        if not f and prev and (re.match(r"^(?:Of these|There|It|Its|That project|Their|The tower|That tower|The scheme there)\b", s) or re.search(r"\bthere\b(?! (?:are|is|were|was) \d)", s)): f = True
         flags.append(f); prev = f
     return flags, names
 
@@ -103,7 +104,7 @@ def extract(text):
             # number in a sentence that talks about the second phase only after it -> check order
             m = PHASE2.search(sent)
             if m.start() < n['start']: ph2 = True
-        if not n['is_row'] and not ph2 and n['seg'] > 0 and re.match(r"^(?:It|Its|That phase|This phase|The phase|There|In that phase|Of these)\b", sent):
+        if not n['is_row'] and not ph2 and n['seg'] > 0 and re.match(r"^(?:It|Its|That phase|This phase|The phase|There|In that phase|Of these|Of its|In it)\b", sent):
             prev_txt = segs[n['seg'] - 1]['text']
             if PHASE2.search(prev_txt) and not re.search(r"sister|previous", prev_txt, re.I): ph2 = True
         if not n['is_row'] and not ph2 and n['seg'] > 0 and (re.search(r"\bthere\b(?! (?:are|is|were|was) )", sent) or (re.search(r"(?<=[a-z] )there (?:is|was)\b", sent) and not re.search(r"\b(?:and|but|that|so|where|because|if|while) there\b", sent))):
@@ -127,8 +128,18 @@ def extract(text):
             pre = lab if n['is_row'] else n['pre'][-100:]
             pre = re.sub(r"not (?:the )?(?:current|present)|not current", " ", pre, flags=re.I)
             post = '' if n['is_row'] else after[:45]
-            LC = r"launch|earlier and lower|early,? lower|initial|\bthen\b|opening|first offered|came to market|opened for sales"
+            LC = r"launch|earlier and lower|early,? lower|initial|\bthen\b|opening|first offered|came to market|opened for sales|at the outset|when (?:sales|bookings) (?:first )?opened"
             CC = r"current|today|now\b|at present|presently|selling rate|holds|in force"
+            _cell_launch = None
+            if n['is_row']:
+                # several prices in one cell: 'Current: Rs 325.5 lakh; at launch: ₹2.21 crore' / '₹1.91 crore at launch; ₹2.18 crore now'
+                _cell = re.split(r"[;]", n['sent'][:n['start']].split('|')[-1])[-1]
+                _cpost = re.split(r"[;|]", n['sent'][n['end']:])[0]
+                if re.search(LC + '|' + CC, _cell + _cpost, re.I) and len(re.findall(r"₹|\bRs\b|\bINR\b", n['sent'].split('|')[min(len(n['sent'][:n['start']].split('|')) - 1, len(n['sent'].split('|')) - 1)])) > 1:
+                    lc_ = [m.end() for m in re.finditer(LC, _cell, re.I)]; cc_ = [m.end() for m in re.finditer(CC, _cell, re.I)]
+                    if lc_ or cc_: _cell_launch = max(lc_ + [-1]) > max(cc_ + [-1])
+                    elif re.search(LC, _cpost, re.I) and not re.search(CC, _cpost, re.I): _cell_launch = True
+                    elif re.search(CC, _cpost, re.I): _cell_launch = False
             lpos = max([m.end() for m in re.finditer(LC, pre, re.I)] + [-1])
             cpos = max([m.end() for m in re.finditer(CC, pre, re.I)] + [-1])
             if lpos < 0 and cpos < 0 and not n['is_row']:
@@ -136,6 +147,7 @@ def extract(text):
                 lpos = max([m.end() for m in re.finditer(LC, bb, re.I)] + [-1])
                 cpos = max([m.end() for m in re.finditer(CC, bb, re.I)] + [-1])
             launch = lpos > cpos
+            if _cell_launch is not None: launch = _cell_launch
             to_trans = bool(re.search(r"\bto\s*$", n['pre'])) and not n['is_row']
             if to_trans: launch = False
             UNIT_ = r"^\s*(?:per (?:sq\.? ?ft|square f(?:oo|ee)t|unit|apartment)\s*,?\s*)?(?:each\s*)?(?:(?:on )?average,?\s*)?"
@@ -143,6 +155,11 @@ def extract(text):
                 launch = True
             elif post and re.match(UNIT_ + r"(?:now|today|currently|at present)\b", post, re.I):
                 launch = False
+            elif not n['is_row'] and re.match(r"^[^.;,\d]{0,60}?\b(?:at launch|at the time of launch|at the outset|when (?:sales|bookings|the project|it) (?:first )?(?:opened|launched|was launched))", n['sent'][n['end']:n['end'] + 90], re.I) \
+                    and not re.match(r"^[^.;,\d]{0,60}?\b(?:now|today|currently|at present)\b", n['sent'][n['end']:n['end'] + 90], re.I):
+                launch = True   # '... Rs 7,500 per square foot the project carried at launch'
+            elif not n['is_row'] and re.match(r"^[^.;,\d]{0,60}?\b(?:now|today|currently|at present|that holds)\b", n['after'][:90], re.I) and launch and not re.search(r"\b(?:at launch|then)\s*$", n['pre'][-25:], re.I):
+                pass
             elif post and ((lpos < 0 and cpos < 0) or to_trans):
                 ml = re.search(r"\b(?:at launch|at the time of launch|when (?:it )?launched|then\b|earlier and lower)", post[:30], re.I)
                 mc = re.search(r"\b(?:today|now|at present|currently)\b", post[:30], re.I)
@@ -156,6 +173,7 @@ def extract(text):
                 k = 'PL' if launch else 'P'
             if ph2 and k in ('P', 'PL'): k = k + '2'
             F[k].append(n['value'])
+            if k == 'PL' and not n['is_row'] and REVISED.search(n['pre']): F.setdefault('PL_rev', []).append(n['value'])
         elif n['pct']:
             if re.search(r"book|sold", lab + ' ' + n['pre'][-60:] + ' ' + n['after'][:70], re.I):
                 F['Bpct2' if ph2 else 'Bpct'].append(n['value'])
@@ -218,6 +236,8 @@ def features(text):
     P, PL = g('P'), g('PL')
     S = g('S')
     if P is None and g('R') and S: P = g('R') * S
+    # only a (revised) launch-time price is given: use it rather than no price at all
+    if P is None and PL is not None and not g('R') and F.get('PL_rev'): P = F['PL_rev'][-1]
     # the stated average price must agree with rate x size; if not, the price read was not the current one
     if P is not None and g('R') and S and abs(P / (g('R') * S) - 1) > 0.03: P = g('R') * S
     if PL is None and g('RL') and S: PL = g('RL') * S

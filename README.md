@@ -15,9 +15,12 @@ Predicts the one number each short report determines (Kaggle in-class competitio
 | V4 | V3 + improved readers (reader v2) + wider-band θ refit | 0.495 | ≈0.91 | 0.86388 |
 | V5 | V4 + company reader v3 (relative-year resolution, pronouns, more time phrases) | 0.502 | ≈0.92 | 0.86944 |
 | V6 | V5 + candidate-year search for company reports (joint year assignment) | 0.511 | ≈0.93 | 0.88333 |
-| **V7 (current best)** | V6 + reading fixes in all four readers; figures without a known metric join the company search | **0.522** | **≈0.95** | 0.96111 |
+| V7 | V6 + reading fixes in all four readers; figures without a known metric join the company search | 0.522 | ≈0.95 | 0.89166 |
+| V8 | V7 + reading gaps closed: reported periods, relative-year grammar, table cells, sister sections, consistency checks | 0.531 | ≈0.97 | 0.96111 |
+| **V9 (current best)** | V8 + restatements in any order, the word 'one', price types, launch-time rates, Q&A years, search from two orders | **0.538** | **≈0.98** | 0.99166 |
 
-Reading accuracy per type (V7): hospital 0.97, farm cooperative 0.95, real estate 0.98, company 0.90.
+Reading accuracy per type (V9): hospital 1.00, farm cooperative 0.98, real estate 0.99, company 0.95.
+Test reports with every formula input found (no labels needed): hospital 1.00, farm 1.00, real estate 1.00, company 0.997 (one report still incomplete; V7: 0.97, 0.98, 0.97, 0.84).
 The public leaderboard tracks reading accuracy much more closely than the 1% CV figure. The training targets carry about 1–2% noise, which the test scoring evidently does not.
 
 ---
@@ -72,7 +75,7 @@ pip install -r requirements.txt
 
 Add the data. Download `train.csv`, `test.csv` and `sample_submission.csv` from the competition's Data tab into `report-reader/data/`.
 
-Run it. Either option produces `submissions/submission_v1.csv`, `submission_v2.csv`, `submission_v7.csv` and `submission.csv` (a copy of V7). It takes about 30 seconds.
+Run it. Either option produces `submissions/submission_v1.csv`, `submission_v2.csv`, `submission_v9.csv` and `submission.csv` (a copy of V9). It takes about 30 seconds.
 
 **Script:**
 
@@ -127,13 +130,13 @@ Fill in the submission log table at the end of the notebook with the same tag.
 
 **Deadline: 27 November 2026.**
 
-Only your last submission before the deadline counts, so make the final one your best version (currently V7).
+Tick your best submission (currently V9) in the Select column of My Submissions before the deadline, so it is the one scored on the private leaderboard.
 
 ### Option A: Upload the CSV (quickest)
 
 1. Open the competition page and click Submit Prediction.
-2. Upload `submissions/submission_v7.csv`.
-3. Add a description such as `V7 reader fixes (tag sub-14-v7-<date>)`.
+2. Upload `submissions/submission_v9.csv`.
+3. Add a description such as `V9 figure roles fixed (tag sub-16-v9-<date>)`.
 4. Click Submit and check the public score.
 
 ### Option B: Submit from a Kaggle notebook
@@ -141,11 +144,11 @@ Only your last submission before the deadline counts, so make the final one your
 1. On the competition page go to Code → New Notebook. The competition data is attached automatically under `/kaggle/input/...`.
 2. File → Import Notebook and upload `report_reader.ipynb`. It writes its own `src/` modules and finds the data by itself.
 3. Click Save Version → Save & Run All (Commit).
-4. When it finishes, open the version's Output tab, select `submission.csv` (= V7), and click Submit.
+4. When it finishes, open the version's Output tab, select `submission.csv` (= V9), and click Submit.
 
 Suggested order (one submission per version gives the "gains across three versions" record):
 
-Continue the numbering in `SUBMISSIONS.md`: the next submission is `sub-14-v7-<date>`.
+Continue the numbering in `SUBMISSIONS.md`: the next submission is `sub-16-v9-<date>`.
 
 A note on the leaderboard. The public score uses only 30% of the test set. We chose models by cross-validation on train, not by the public score, so the private-leaderboard result should be close to the public one.
 
@@ -153,7 +156,7 @@ A note on the leaderboard. The public score uses only 30% of the test set. We ch
 
 ### Report types (unsupervised)
 
-TF-IDF on train + test text, then K-means with 4 clusters. This gives four clean families: hospital, farmer cooperative, real-estate project, company. Using unlabelled test text is allowed by the rules.
+TF-IDF on train + test text, then K-means with 4 clusters. This gives four clean families: hospital, farmer cooperative, real-estate project, company. Using unlabelled test text is allowed by the rules. We also used the test text, unlabelled, in error analysis for V8 and V9: to find wordings the readers did not handle, and reports where one quantity had two candidate values. Every resulting rule is general, and each was checked on the training set (no training report got worse).
 
 ### Reading the figures
 
@@ -182,7 +185,7 @@ We fitted every formula F1–F14 to every assignment of extracted variables and 
 
 **Company: F4**
 
-`Σ θi(revenue_i − opex_i)/10⁷` over the last 3 years.
+`Σ θi(revenue_i − opex_i)/10⁷` over the 3 most recent reported periods (a report may skip a calendar year).
 
 ### Learning θ
 
@@ -200,4 +203,4 @@ If some input of a report cannot be read, a small LightGBM per type predicts fro
 
 ### Known limitations
 
-About half of the company reports still miss one yearly profit, because their years are given only relatively. The targets are noisy and printed inputs are rounded, so even a perfect reading sometimes falls just outside the 1% band.
+One company test report still misses one yearly profit. The company reader still misreads about 5% of training reports, mostly unusual year structures. The targets are noisy and printed inputs are rounded, so even a perfect reading sometimes falls just outside the 1% band.

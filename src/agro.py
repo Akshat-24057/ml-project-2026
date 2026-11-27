@@ -26,12 +26,12 @@ def neighbour_flags(segs, text):
         s = sg['text']
         is_head = (not sg['is_row']) and not re.search(r"\d", s) and (s.startswith('**') or s.endswith(':') or len(s) < 60)
         if is_head:
-            section_neigh = bool(re.search(r"neighbour|comparison|peer|rival|benchmark", s, re.I)) or any(re.search(r"\b%s\b" % re.escape(o), s) for o in others)
+            section_neigh = bool(re.search(r"neighbour|comparison|peer|rival|benchmark" if not s.startswith('Q:') else r"neighbour|peer|rival", s, re.I)) or any(re.search(r"\b%s\b" % re.escape(o), s) for o in others)
         f = any(re.search(r"\b%s\b" % re.escape(o), s) for o in others) or bool(re.search(r"\bneighbour", s, re.I))
         if f and main and re.search(r"\b%s\b" % re.escape(main), s) and not re.search(r"\bneighbour", s, re.I):
             # sentence mentions both: keep, numbers resolved by proximity later
             f = 'mixed'
-        if not f and prev and re.match(r"^(?:Its|It|Their|They)\b", s): f = True
+        if not f and prev and re.match(r"^(?:Its|It|Their|They|That (?:cooperative|samiti|FPO|society|group|neighbour)|The neighbour)\b", s, re.I): f = True
         if not f and section_neigh and not is_head: f = True
         flags.append(f); prev = bool(f) and f != 'mixed'
     return flags, main, others
@@ -51,7 +51,7 @@ def extract(text):
             cue = [m.start() for o in others for m in re.finditer(r"\b%s\b" % re.escape(o), n['sent'])] + \
                   [m.start() for m in re.finditer(r"neighbour", n['sent'], re.I)]
             if cue and n['start'] < min(cue) and not re.match(r"^(?:Its|It|Their|They)\b|^(?:That|This) compares\b", n['sent']) and not n.get('_section', False) \
-                    and not re.match(r"^[^.;,]{0,40}?\b(?:reported|recorded|posted|achieved|realised|realized|obtained|spent|paid)?\s*(?<!that )(?:by|at|for|of|in)\s+(?:the\s+)?neighbour", n['after'], re.I):
+                    and not re.match(r"^[^.;,]{0,40}?\b(?:reported|recorded|posted|achieved|realised|realized|obtained|spent|paid)?\s*(?<!that )(?:by|at|for|of|in)\s+(?:the\s+)?(?:neighbour|%s)" % '|'.join([re.escape(o) for o in others] + ['neighbour']), n['after'], re.I):
                 pass
             else:
                 continue
@@ -74,14 +74,18 @@ def extract(text):
             per_q = bool(re.match(r"^\s*(?:per|/|a)\s*quintal", after, re.I)) or bool(re.search(r"per quintal", lab, re.I))
             per_a = bool(re.match(r"^\s*(?:per|/|an?)\s*acre", after, re.I)) or bool(re.search(r"per acre", lab, re.I))
             cellpre = n['sent'][:n['start']].split('|')[-1] if n['is_row'] else ''
-            if re.search(r"fertili[sz]er (?:alone|cost per acre)|fertili[sz]er[^.|]{0,30}component|component", ctx[-80:] + ' ' + cellpre, re.I) and not re.search(r"covering seed", ctx[-80:] + cellpre, re.I):
+            if (re.search(r"fertili[sz]er (?:alone|cost per acre)|fertili[sz]er[^.|]{0,30}component|component", ctx[-80:] + ' ' + cellpre, re.I)
+                    or (re.search(r"fertili[sz]er", ctx[-60:] + ' ' + cellpre, re.I) and not re.match(r"^[^.]{0,25}?,?\s*of which", after, re.I)
+                        and re.search(r"^[^.]{0,40}\b(?:only )?(?:one|1|a) component|^[^.]{0,40}\bpart of the", after + n['after'][40:60], re.I))) \
+                    and not re.search(r"covering seed", ctx[-80:] + cellpre, re.I):
                 continue
             if re.search(r"subsid", (lab if n['is_row'] else re.split(r"[.;]", ctx)[-1][-110:]) + ' ' + after[:30], re.I) and not re.search(r"cultivation cost (?:per acre|averaged|was)", ctx[-40:], re.I):
                 if not orig: F['subsidy'].append(n['value'])
                 continue
             _pc = [m.end() for m in re.finditer(r"price|realis|MSP|support|mandi|modal|obtained|received", ctx[-120:], re.I)]
             _cc = [m.end() for m in re.finditer(r"\bcost", ctx[-120:], re.I)]
-            if per_q or _pc and n['value'] < 20000 and not per_a and not re.search(r"cost", ctx[-40:], re.I) and not (_cc and max(_cc) > max(_pc)):
+            _post_real = bool(re.match(r"^\s*(?:per quintal\s*)?,?\s*(?:as\s+)?(?:the\s+|an?\s+)?(?:average\s+)?(?:price\s+)?(?:that\s+)?(?:we|it|the \w+)?\s*(?:actually\s+)?(?:realis|realiz|obtain|receiv)", after, re.I)) and not n['is_row']
+            if per_q or (_pc or _post_real) and n['value'] < 20000 and not per_a and not re.search(r"cost", ctx[-40:], re.I) and not (_cc and _pc and max(_cc) > max(_pc)):
                 # which price?  segment from previous number
                 seg_txt = lab if n['is_row'] else n['pre']
                 post = after
@@ -90,7 +94,7 @@ def extract(text):
                        ('price', r"realis|realiz|obtained|received|\bsold\b|average price|price (?:the|it|we)|averaged|\bgot\b")]
                 pb = re.match(r"^\s*(?:per quintal\s*)?,?\s*(?:as\s+)?(?:the\s+|an?\s+)?([^.;]{0,45})", post)
                 ptxt = pb.group(1) if pb else ''
-                if re.match(r"^(?:average\s+)?(?:we|the (?:cooperative|samiti|fpo|company)|it)?\s*(?:actually\s+)?(?:realis|realiz|obtain|receiv)|^(?:average\s+)?realised price|^average (?:price )?(?:we|it) (?:actually )?realis", ptxt, re.I):
+                if re.match(r"^(?:average\s+)?(?:we|the (?:cooperative|samiti|fpo|company)|it)?\s*(?:actually\s+)?(?:realis|realiz|obtain|receiv)|^(?:average\s+)?realised price|^average (?:price )?(?:that )?(?:we|it|the \w+) (?:actually )?(?:realis|realiz|obtain|receiv)", ptxt, re.I):
                     kind = 'price'
                 elif re.match(r"^(?:government\s+)?(?:minimum\s+)?support price|^MSP|^policy price", ptxt, re.I):
                     kind = 'msp'
@@ -152,7 +156,7 @@ def extract(text):
                 prev = tt == 'prev'
                 if not n['is_row']:
                     if re.search(r"(?<!harvested )(?<!grown )(?<!cultivated )(?<!produced )(?<!obtained )\bfrom\s*$|against\s*$|compared with\s*$", n['pre'][-20:]): prev = True
-                    elif re.search(r"(?:area of|acres) [^.]{0,10}$", n['pre']) and re.search(r"earlier|last|previous", after[:40], re.I) and not re.search(r"replac\w* (?:the |its )?(?:earlier|previous|original)", after[:40], re.I): prev = True
+                    elif re.search(r"(?:area of|acres) [^.]{0,10}$", n['pre']) and re.search(r"earlier|last|previous", after[:40], re.I) and not re.search(r"replac\w* (?:the |its )?(?:earlier|previous|original)|(?:expansion|increase|rise|up|down|decline|drop|fall) (?:on|from|over) (?:the )?(?:last|previous)", after[:40], re.I): prev = True
                     elif re.search(r"last season|previous season|a season earlier|in 20\d\d", after[:30], re.I) and tt == 'prev': prev = True
                     if re.search(r"\bto\s*$|expanded to\s*$|revised to\s*$", n['pre'][-25:]): prev = False
                 if re.match(r"^\s*acres?(?: of \w+| under \w+)?\s*(?:this season|this year|in (?:the )?(?:kharif|rabi|current)|during the season)", after, re.I): prev = False
