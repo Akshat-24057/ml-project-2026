@@ -152,6 +152,8 @@ def extract(text):
                 tail = re.search(r"(operating profit|operating loss|operating expenses|net profit|total expenses|revenue|sales)\s*(?:of|was|were|at|stood at|came to|amounted to|totalled|reached|is|of about)?\s*$", pre, re.I)
                 if tail and not NEG.search(pre[:tail.start()][-40:]):
                     metric = metric_of(tail.group(1))
+                if metric is None and clauses and re.search(r"\b(?:they|it)\s+(?:were|was|stood|came|amounted|totalled|reached)\s*$", clauses[-1], re.I) and not metric_first(clauses[-1]):
+                    metric = metric_first(s[:n['start']])
                 for c in (reversed(clauses) if metric is None else []):
                     metric = metric_first(c)
                     if metric: break
@@ -162,7 +164,7 @@ def extract(text):
                 if metric is None:
                     metric = metric_of(n['before'][-120:])
                 # post binding '... of Rs X, which put ...' rarely; 'Rs X in revenue'
-                m2 = re.match(r"^\s*(?:in|of)\s+(revenue|operating expenses|operating profit|net profit|sales)", n['after'], re.I)
+                m2 = re.match(r"^\s*(?:in|of)\s+(revenue|operating expenses|operating profit|net profit|sales|total expenses)", n['after'], re.I)
                 if m2: metric = metric_of(m2.group(1))
                 if metric is None and REVISED.search(pre[-60:]) and last_orig_metric:
                     metric = last_orig_metric
@@ -204,6 +206,8 @@ def extract(text):
                 continue
             if metric in (None, 'fcst', 'mcap', 'capex', 'totexp', 'net') and not (REVISED.search(n['pre'][-60:]) and last_orig_metric and metric is None):
                 if is_original(n): last_orig_metric = metric
+                elif metric is None and n['money'] and not re.search(r"guid|forecast|capital|capex|market|valu|grant|net profit|total expenses|tax", n['sent'], re.I):
+                    orphans.append(('?', n['value']))
                 continue
             orig = is_original(n)
             revised_inherit = False
@@ -227,10 +231,11 @@ def extract(text):
                     ys = [y for _, _, y in find_years(txt)]
                     if ys:
                         year = ys[0] if re.search(r"\bover\b|compared|than|versus", txt, re.I) else ys[-1]
-                        if REL_FOLLOW.search(txt) and re.search(r"(?:over|than|compared with|versus)\s+(?:the\s+)?(?:FY\s?|fiscal\s)?20", txt, re.I) and len(ys) == 1:
+                        _over_follow = REL_FOLLOW.search(txt) and re.search(r"(?:over|than|compared with|versus)\s+(?:the\s+)?(?:FY\s?|fiscal\s)?20", txt, re.I) and len(ys) == 1
+                        if _over_follow:
                             year = ys[0] + 1
                         if re.search(r"preceding|previous|year before|a year earlier|prior", txt, re.I): year -= 1
-                        elif re.search(r"year (?:following|after)|following (?:FY|fiscal|year)", txt, re.I): year += 1
+                        elif not _over_follow and re.search(r"year (?:following|after)|following (?:FY|fiscal|year)", txt, re.I): year += 1
                         break
                 if year is None:
                     ys = [y for _, _, y in find_years(sec)]
@@ -361,7 +366,7 @@ def seg_years(s, skip_base=True):
 
 def nearest_year(n, s):
     yrs = [(a, b, y) for a, b, y in find_years(s) if 2000 < y < 2035]
-    nb = [(a, b, y) for a, b, y in yrs if not (re.search(r"(?:over|compared with|compared to|against|versus|vs\.?|(?<!earlier )(?<!later )(?<!before )(?<!after )than)\s+(?:in\s+|for\s+)?(?:the\s+)?(?:FY\s?|fiscal\s|year ended March\s)?$", s[max(0, a - 25):a], re.I)
+    nb = [(a, b, y) for a, b, y in yrs if re.match(r"^,?\s*when\b", s[b:b + 10], re.I) or not (re.search(r"(?:over|compared with|compared to|against|versus|vs\.?|(?<!earlier )(?<!later )(?<!before )(?<!after )than)\s+(?:in\s+|for\s+)?(?:the\s+)?(?:FY\s?|fiscal\s|year ended March\s)?$", s[max(0, a - 25):a], re.I)
                                              or (re.search(r"\bfrom\s+(?:the\s+)?(?:FY\s?|fiscal\s|year ended March\s)?$", s[max(0, a - 25):a], re.I) and not re.search(r"^\W*(?:\w+\W+){0,3}to\b", s[b:b + 40])))]
     yrs = nb
     if not yrs: return None
@@ -487,8 +492,9 @@ def features(text):
     if ex_years and orph:
         lo, hi = min(ex_years), max(ex_years)
         for m, v in orph:
-            cand_map[len(base_facts)] = [None] + list(range(lo, hi + 2))
-            base_facts.append((None, m, v, 'orphan'))
+            for mm in (('rev', 'opex', 'opprof') if m == '?' else (m,)):
+                cand_map[len(base_facts)] = [None] + list(range(lo, hi + 2))
+                base_facts.append((None, mm, v, 'orphan'))
     def assemble(fs):
         return [f for f in fs if f[0] is not None]
     def score(fs):
@@ -502,7 +508,13 @@ def features(text):
                     if not any(abs(v - w) <= 0.01 * max(abs(w), 1) for w in u): u.append(v)
                 conflicts += len(u) - 1
         dev = sum(1 for idx, f in enumerate(fs) if idx in cand_map and f[0] != (facts[idx][0] if idx < len(facts) else None))
-        return 3 * filled - 1.0 * conflicts - 0.3 * dev
+        placed = [f for f in fs if f[3] == 'orphan' and f[0] is not None]
+        dup = len(placed) - len(set(f[2] for f in placed))
+        implaus = 0
+        for y, d in by.items():
+            r_ = (d.get('rev') or [None])[-1]; o_ = (d.get('opex') or [None])[-1]
+            if r_ and o_ and not (0.3 * r_ < o_ < 1.5 * r_): implaus += 1
+        return 3 * filled - 1.0 * conflicts - 0.3 * dev - 3 * dup - 2 * implaus
     cur = list(base_facts)
     best = score(cur)
     for _ in range(3):
