@@ -90,6 +90,10 @@ def extract(text):
             cat = nonmoney_cat(n)
             if is_original(n):
                 last_orig_nm = cat; continue
+            if cat is None and n['seg'] > 0 and not n['is_row'] and re.match(r"^(?:The (?:number|figure|count|total)|It|This|That)\b", n['sent']):
+                if re.search(r"admission|admitted|inpatients", segs[n['seg'] - 1]['text'], re.I): cat = 'adm'
+            if is_original(n) and cat == 'adm':
+                last_orig_nm = cat; continue
             if cat is None and REVISED.search(n['pre']) and last_orig_nm:
                 cat = last_orig_nm
             if cat == 'beds': F['beds'].append(n['value']); continue
