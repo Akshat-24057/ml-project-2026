@@ -15,7 +15,7 @@ Predicts the one number each short report determines (Kaggle in-class competitio
 | V4 | V3 + improved readers (reader v2) + wider-band θ refit | 0.495 | ≈0.91 | 0.86388 |
 | V5 | V4 + company reader v3 (relative-year resolution, pronouns, more time phrases) | 0.502 | ≈0.92 | 0.86944 |
 | V6 | V5 + candidate-year search for company reports (joint year assignment) | 0.511 | ≈0.93 | 0.88333 |
-| **V7 (current best)** | V6 + reading fixes in all four readers; figures without a known metric join the company search | **0.522** | **≈0.95** | 0.89166 |
+| **V7 (current best)** | V6 + reading fixes in all four readers; figures without a known metric join the company search | **0.522** | **≈0.95** | 0.96111 |
 
 Reading accuracy per type (V7): hospital 0.97, farm cooperative 0.95, real estate 0.98, company 0.90.
 The public leaderboard tracks reading accuracy much more closely than the 1% CV figure. The training targets carry about 1–2% noise, which the test scoring evidently does not.
