@@ -45,7 +45,7 @@ def extract(text):
     for n in recs:
         fl = flags[n['seg']]
         lab = ((n['colhead'] or '') + ' ' + (n['label'] or '')) if n['is_row'] else ''
-        if n['is_row'] and others and any(re.search(r"\b%s\b" % re.escape(o), lab) for o in others): continue
+        if n['is_row'] and others and any(re.search(r"\b%s\b" % re.escape(o), lab + ' ' + ((n['header'] or [''])[0] or '')) for o in others): continue
         if fl is True and not n['is_row']:
             # numbers before the first neighbour cue in a sentence still belong to the main cooperative
             cue = [m.start() for o in others for m in re.finditer(r"\b%s\b" % re.escape(o), n['sent'])] + \
@@ -62,6 +62,8 @@ def extract(text):
             pos_o = max([m.end() for o in others for m in re.finditer(r"\b%s\b" % re.escape(o), before)] + [-1])
             pos_m = max([m.end() for m in re.finditer(r"\b%s\b" % re.escape(main), before)] + [-1])
             if pos_o > pos_m: continue
+            if others and re.match(r"^[^.;,]{0,30}?\b(?:for|of|at|by|from|in)\s+(?:the\s+)?(?:neighbouring\s+)?(?:%s)\b" % '|'.join(re.escape(o) for o in others), n['after'][:60]):
+                continue
         orig = is_original(n)
         after = n['after'][:40]
         ctx = lab if n['is_row'] else n['pre'][-120:]
@@ -81,9 +83,23 @@ def extract(text):
                 seg_txt = lab if n['is_row'] else n['pre']
                 post = after
                 kind = None
-                if re.search(r"mandi|modal|open[- ]market|market price", seg_txt, re.I): kind = 'mandi'
-                elif re.search(r"minimum support|MSP|support price|support level|policy price", seg_txt, re.I): kind = 'msp'
-                elif re.search(r"realis|obtained|received|sold|average price|price (?:the|it|we)|averaged|got", seg_txt, re.I): kind = 'price'
+                CUE = [('mandi', r"mandi|modal|open[- ]market|market price"), ('msp', r"minimum support|\bMSP\b|support price|support level|policy price|policy floor"),
+                       ('price', r"realis|realiz|obtained|received|\bsold\b|average price|price (?:the|it|we)|averaged|\bgot\b")]
+                pb = re.match(r"^\s*(?:per quintal\s*)?,?\s*(?:as\s+)?(?:the\s+|an?\s+)?([^.;]{0,45})", post)
+                ptxt = pb.group(1) if pb else ''
+                if re.match(r"^(?:average\s+)?(?:we|the (?:cooperative|samiti|fpo|company)|it)?\s*(?:actually\s+)?(?:realis|realiz|obtain|receiv)|^(?:average\s+)?realised price|^average (?:price )?(?:we|it) (?:actually )?realis", ptxt, re.I):
+                    kind = 'price'
+                elif re.match(r"^(?:government\s+)?(?:minimum\s+)?support price|^MSP|^policy price", ptxt, re.I):
+                    kind = 'msp'
+                if kind is None:
+                    def pick(txt):
+                        for kname, rx in CUE:   # priority: mandi > msp > realised
+                            for mm in re.finditer(rx, txt, re.I):
+                                if re.search(r"(?:not|from|than)\s+what\s+(?:\w+\s+){0,3}$", txt[max(0, mm.start() - 40):mm.start()], re.I): continue
+                                return kname
+                        return None
+                    last_clause = re.split(r",\s*(?:while|whereas)\b|;\s*|\bbut\b", seg_txt)[-1]
+                    kind = pick(last_clause) or pick(seg_txt)
                 if n['is_row'] and kind is None and re.search(r"price", lab, re.I): kind = 'price'
                 # strong post-binding: 'Rs X per quintal, the MSP' rarely; 'X ... a policy price'
                 if kind is None:
@@ -132,7 +148,7 @@ def extract(text):
                 if re.match(r"^\s*acres?(?: of \w+| under \w+)?\s*(?:this season|this year|in (?:the )?(?:kharif|rabi|current)|during the season)", after, re.I): prev = False
                 if orig: last_orig = 'area'; continue
                 F['area_prev' if prev else 'area'].append(v); continue
-            if re.match(r"^\s*(?:quintals?)\b(?!\s*(?:per|an?)\s*acre)", after, re.I) or re.search(r"production[^|]*quintal", lab, re.I):
+            if re.match(r"^\s*(?:quintals?)\b(?!\s*(?:per|an?)\s*acre)", after, re.I) or re.search(r"production[^|]*quintal", lab, re.I) or (n['is_row'] and re.search(r"production", lab, re.I) and re.search(r"quintal", n['colhead'] or '', re.I)):
                 if orig: last_orig = 'prod'; continue
                 if tt == 'prev': continue
                 F['prod'].append(v); continue
