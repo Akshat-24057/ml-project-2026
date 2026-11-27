@@ -2,13 +2,13 @@
 
 | Git tag | Date | Model | CV (ours) | Public LB |
 |---|---|---|---|---|
-| sub-01-DATE1 | DATE1 | Early experiment (Palak) | – | 0.30277 |
-| sub-02-DATE2 | DATE2 | Early experiment (Palak) | – | 0.46111 |
-| sub-03-DATE3 | DATE3 | Early experiment (Palak) | – | 0.46388 |
-| sub-04-DATE4 | DATE4 | Early experiment (Palak) | – | 0.50555 |
-| sub-05-DATE5 | DATE5 | Early experiment (Palak) | – | 0.60277 |
-| sub-06-DATE6 | DATE6 | Early experiment (Palak) | – | 0.65555 |
-| sub-07-DATE7 | DATE7 | Early experiment (Palak) | – | 0.66388 |
+| sub-01-2026-11-21 | 2026-11-21 | Early experiment (Palak) | – | 0.30277 |
+| sub-02-2026-11-21 | 2026-11-21 | Early experiment (Palak) | – | 0.46111 |
+| sub-03-2026-11-21 | 2026-11-21 | Early experiment (Palak) | – | 0.46388 |
+| sub-04-2026-11-22 | 2026-11-22 | Early experiment (Palak) | – | 0.50555 |
+| sub-05-2026-11-22 | 2026-11-22 | Early experiment (Palak) | – | 0.60277 |
+| sub-06-2026-11-22 | 2026-11-22 | Early experiment (Palak) | – | 0.65555 |
+| sub-07-2026-11-22 | 2026-11-22 | Early experiment (Palak) | – | 0.66388 |
 | sub-08-v3-2026-11-23 | 2026-11-23 | V3 robust θ + fallback | 0.401 | 0.74722 |
 | sub-09-v2-2026-11-23 | 2026-11-23 | V2 formulas + OLS | 0.173 | 0.27500 |
 | sub-10-v1-2026-11-23 | 2026-11-23 | V1 baseline | 0.005 | 0.00833 |

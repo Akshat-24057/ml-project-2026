@@ -1,11 +1,13 @@
 
 # Report Reader: ML Project
 
-Predicts the one number each short report determines (Kaggle in-class competition).
+Predicts the one number each short report determines (Kaggle in-class competition, Project 1).
+
+**Group 33:** Akshat Gupta (representative), Anand Raj, Palak Maurya, Yashaswi Nagpurkar.
 
 ## Result
 
-5-fold cross-validation on train:
+Final Kaggle submission: **V9, public leaderboard 0.99166** (`submissions/submission_v9.csv`). CV is 5-fold cross-validation on train.
 
 | Version | Idea | CV accuracy (1% metric, noisy train targets) | Reading accuracy (within 5%) | Public LB |
 |---|---|---|---|---|
@@ -17,7 +19,7 @@ Predicts the one number each short report determines (Kaggle in-class competitio
 | V6 | V5 + candidate-year search for company reports (joint year assignment) | 0.511 | ≈0.93 | 0.88333 |
 | V7 | V6 + reading fixes in all four readers; figures without a known metric join the company search | 0.522 | ≈0.95 | 0.89166 |
 | V8 | V7 + reading gaps closed: reported periods, relative-year grammar, table cells, sister sections, consistency checks | 0.531 | ≈0.97 | 0.96111 |
-| **V9 (current best)** | V8 + restatements in any order, the word 'one', price types, launch-time rates, Q&A years, search from two orders | **0.538** | **≈0.98** | 0.99166 |
+| **V9 (final)** | V8 + restatements in any order, the word 'one', price types, launch-time rates, Q&A years, search from two orders | **0.538** | **≈0.98** | **0.99166** |
 
 Reading accuracy per type (V9): hospital 1.00, farm cooperative 0.98, real estate 0.99, company 0.95.
 Test reports with every formula input found (no labels needed): hospital 1.00, farm 1.00, real estate 1.00, company 0.997 (one report still incomplete; V7: 0.97, 0.98, 0.97, 0.84).
@@ -28,10 +30,11 @@ The public leaderboard tracks reading accuracy much more closely than the 1% CV 
 ## 1. Folder layout
 
 ```text
-report-reader/
+ml-project-2026/
 ├── README.md
+├── SUBMISSIONS.md          ← Kaggle submission log (tags, dates, scores)
 ├── requirements.txt
-├── report_reader.ipynb     ← the final report notebook (run this / submit this)
+├── report_reader.ipynb     ← the final report notebook
 ├── train_predict.py        ← same pipeline as a plain script
 ├── src/                    ← parsing + modelling code
 │   ├── numparse.py         number words, ₹/Rs/INR, lakh/crore/million/billion, %
@@ -45,114 +48,29 @@ report-reader/
 └── submissions/            ← CSVs are written here
 ```
 
-## 2. Set up on your own computer
+## 2. How to run
 
-You need Python 3.10–3.13.
+Python 3.10–3.13.
 
-Get the code. Unzip `report-reader.zip`, or clone your team repository, then open a terminal in the `report-reader` folder.
-
-Create a virtual environment.
-
-**Windows (PowerShell):**
-
-```powershell
+```bash
+git clone https://github.com/Akshat-24057/ml-project-2026.git
+cd ml-project-2026
 python -m venv .venv
-.venv\Scripts\Activate.ps1
-```
-
-**macOS / Linux:**
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-Install the libraries. All of them are on the competition's allowed list.
-
-```bash
+source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-Add the data. Download `train.csv`, `test.csv` and `sample_submission.csv` from the competition's Data tab into `report-reader/data/`.
-
-Run it. Either option produces `submissions/submission_v1.csv`, `submission_v2.csv`, `submission_v9.csv` and `submission.csv` (a copy of V9). It takes about 30 seconds.
-
-**Script:**
+Put the competition files `train.csv` and `test.csv` in `data/` (the data is not committed). Then either
 
 ```bash
-python train_predict.py
+python train_predict.py             # prints the CV score of each version, about 30 seconds
 ```
 
-which prints the CV score of each version.
+or open `report_reader.ipynb` and run all cells (it also runs unchanged on Kaggle, where it finds the data under `/kaggle/input`). Both write `submissions/submission_v1.csv`, `submission_v2.csv`, `submission_v9.csv` and `submission.csv` (= V9). The notebook also saves the fitted V9 model to `submissions/model_v9.pkl` (on Kaggle: `/kaggle/working/`).
 
-**Notebook:**
+The Kaggle submission log, with Git tags, dates, CV and public scores, is in `SUBMISSIONS.md`. Every Kaggle submission has a Git tag `sub-NN-<version>-<date>`.
 
-```bash
-jupyter notebook report_reader.ipynb
-```
-
-Then Kernel → Restart & Run All.
-
-## 3. GitHub (required by the course)
-
-Do this once, on the group representative's account:
-
-On github.com create a private repo (e.g. `report-reader`). Add the TA under Settings → Collaborators → Add people.
-
-In the project folder:
-
-```bash
-git init
-git add .
-git commit -m "Initial pipeline: report typing, readers, formulas"
-git branch -M main
-git remote add origin https://github.com/<rep-username>/report-reader.git
-git push -u origin main
-```
-
-Every teammate clones the repo and commits their own work from their own account. Individual contributions are graded from these commits, and the whole team can be penalised if they are missing.
-
-Some natural splits:
-
-- One person per report reader (`hosp.py`, `agro.py`, `realty.py`, `corp.py`).
-- One person on modelling and evaluation (`pipeline.py`, `robust.py`, `baseline.py`) plus the notebook analysis.
-
-Tag every Kaggle submission with a unique version number and the date, then push the tag:
-
-```bash
-git tag -a sub-03-2026-11-22 -m "V3 robust theta + fallback, CV 0.401"
-git push origin sub-03-2026-11-22
-```
-
-Fill in the submission log table at the end of the notebook with the same tag.
-
-## 4. Submit on Kaggle
-
-**Deadline: 27 November 2026.**
-
-Tick your best submission (currently V9) in the Select column of My Submissions before the deadline, so it is the one scored on the private leaderboard.
-
-### Option A: Upload the CSV (quickest)
-
-1. Open the competition page and click Submit Prediction.
-2. Upload `submissions/submission_v9.csv`.
-3. Add a description such as `V9 figure roles fixed (tag sub-16-v9-<date>)`.
-4. Click Submit and check the public score.
-
-### Option B: Submit from a Kaggle notebook
-
-1. On the competition page go to Code → New Notebook. The competition data is attached automatically under `/kaggle/input/...`.
-2. File → Import Notebook and upload `report_reader.ipynb`. It writes its own `src/` modules and finds the data by itself.
-3. Click Save Version → Save & Run All (Commit).
-4. When it finishes, open the version's Output tab, select `submission.csv` (= V9), and click Submit.
-
-Suggested order (one submission per version gives the "gains across three versions" record):
-
-Continue the numbering in `SUBMISSIONS.md`: the next submission is `sub-16-v9-<date>`.
-
-A note on the leaderboard. The public score uses only 30% of the test set. We chose models by cross-validation on train, not by the public score, so the private-leaderboard result should be close to the public one.
-
-## 5. How it works (for the viva on 10 December)
+## 3. How it works
 
 ### Report types (unsupervised)
 
@@ -204,3 +122,17 @@ If some input of a report cannot be read, a small LightGBM per type predicts fro
 ### Known limitations
 
 One company test report still misses one yearly profit. The company reader still misreads about 5% of training reports, mostly unusual year structures. The targets are noisy and printed inputs are rounded, so even a perfect reading sometimes falls just outside the 1% band.
+
+## 4. Team and individual contributions
+
+Group 33, Project 1 (Report Reader).
+
+
+| Member (GitHub) | Main contributions |
+|---|---|
+| Akshat Gupta, 2024057 (Akshat-24057), group representative | Repository set-up and requirements. Text segmentation, years and number-meaning binding (`src/textutil.py`, `src/context.py`), including restated figures and negations. Company reader (`src/corp.py`) from v1 to v6: relative years, rivals, tables, candidate-year search. RANSAC refit band and θ refit (`src/robust.py`, `src/pipeline.py`). |
+| Anand Raj, 2024068 (anandraj095) | Initial project structure. Report typing, formulas, OLS/RANSAC fit and fallback (`src/pipeline.py`). Hospital reader (`src/hosp.py`) and real-estate reader (`src/realty.py`). Report notebook (sections 2.3–2.7) and README. V9 reader fixes. Kaggle submissions, submission log and Git tags. |
+| Palak Maurya, 2024400 (palakmauryaa) | Number parsing (`src/numparse.py`). V1 baseline (`src/baseline.py`). Farm cooperative reader (`src/agro.py`). Training and prediction script (`train_predict.py`). Early experiments (Kaggle submissions 1–7) and their record. |
+| Yashaswi Nagpurkar, 2024632 (yashaswi1109) | README overview and structure. Data handling in the repository (data files added, then removed so data stays local). Notebook update for V4 (section 2.2) and the README V4 results table. |
+
+The commit history records each member's work in detail.
