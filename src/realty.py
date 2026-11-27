@@ -18,10 +18,15 @@ def other_flags(segs, text):
     names = set(pn[1:]) if pn else set()
     flags = []
     prev = False
+    sec_other = False
     for sg in segs:
         s = sg['text']
         f = any(nm in s for nm in names) or bool(re.search(r"sister project|previous\b[^.]{0,40}?project|earlier project|other (?:project|development)|sold out", s, re.I))
-        if not f and prev and (re.match(r"^(?:Of these|There|It|Its|That project|Their|The project's)\b", s) or re.search(r"\bthere\b(?! (?:are|is|were|was) \d)", s)): f = True
+        if not sg['is_row'] and re.fullmatch(r"\*\*[^*]+\*\*", s.strip()):
+            sec_other = bool(re.match(r"^\*\*\s*(?:The\s+|Our\s+)?(?:Sister|Partner|Peer|Neighbour|Neighbouring|Previous|Other|Earlier)\b", s.strip(), re.I)) and sg is not segs[0]      # a bold section header about another project covers the lines under it
+        elif sec_other:
+            f = True
+        if not f and prev and (re.match(r"^(?:Of these|There|It|Its|That project|Their)\b", s) or re.search(r"\bthere\b(?! (?:are|is|were|was) \d)", s)): f = True
         flags.append(f); prev = f
     return flags, names
 
@@ -29,7 +34,7 @@ M_CATS = [
     ('constr', r"construction|spent|spend|put [^ ]+ into"),
     ('launch_rate', r"(?:rate|price)[^.|]{0,40}?(?:per (?:sq|square)[^.|]{0,20}?at launch|at launch[^.|]{0,30}?per (?:sq|square))|launch rate|per square foot at launch|square foot at launch"),
     ('rate', r"per (?:sq\.? ?ft|square f(?:oo|ee)t)|selling rate|rate per|current rate"),
-    ('launch_price', r"at launch|launch average|launch price|launch-time|launch time|soon after launch|launch was"),
+    ('launch_price', r"at launch|launch average|launch price|launch-time|launch time|soon after launch|launch was|when bookings (?:first )?opened|when sales (?:first )?opened|earlier and lower"),
     ('price', r"current average price|average price|current price|per unit|per apartment|paying|apartment cost|average apartment"),
 ]
 
@@ -40,9 +45,12 @@ CUES = [('U', r"unsold|unbooked|remain(?:ing)? (?:unsold|available)|still availa
 def count_cat(n, lab):
     if not n['is_row'] and re.match(r"^\s*(?:apartments?|units|homes)?\s*(?:in total|in all)\b", n['after'], re.I):
         return 'T'
+    if not n['is_row'] and re.search(r"\b(?:a )?total(?: of)?\s*$|total inventory (?:is|of|stands at|was)\s*$", n['pre'], re.I):
+        return 'T'
     if n['is_row']:
         best, bp = None, -1
-        for L in ((lab or ''), (n['colhead'] or '')):
+        cells_before = ' '.join(c for c in n['sent'][:n['start']].split('|') if c.strip() and c.strip() != (lab or '').strip())
+        for L in ((lab or ''), cells_before, (n['colhead'] or '')):
             for name, rx in CUES:
                 for m in re.finditer(rx, L, re.I):
                     if m.end() > bp: bp, best = m.end(), name
@@ -89,7 +97,8 @@ def extract(text):
         if n['is_row'] and (any(nm in labfull for nm in names) or re.search(r"previous|sister|other (?:project|development)|earlier project", labfull, re.I)): continue
         ctx_local = lab if n['is_row'] else (n['pre'][-110:])
         sent = n['sent']
-        ph2 = bool(PHASE2.search(labph)) if n['is_row'] else bool(PHASE2.search(n['before'][-160:] + ' ' + n['after'][:60]))
+        _aft_clause = re.split(r",\s*(?:while|whereas|and|but)\b|;|\.\s", n['after'][:60])[0]
+        ph2 = bool(PHASE2.search(labph)) if n['is_row'] else bool(PHASE2.search(n['before'][-160:] + ' ' + _aft_clause))
         if not n['is_row'] and not ph2 and PHASE2.search(sent) and not re.search(r"\bfirst phase|phase 1\b", n['before'][-80:]):
             # number in a sentence that talks about the second phase only after it -> check order
             m = PHASE2.search(sent)
@@ -97,7 +106,7 @@ def extract(text):
         if not n['is_row'] and not ph2 and n['seg'] > 0 and re.match(r"^(?:It|Its|That phase|This phase|The phase|There|In that phase|Of these)\b", sent):
             prev_txt = segs[n['seg'] - 1]['text']
             if PHASE2.search(prev_txt) and not re.search(r"sister|previous", prev_txt, re.I): ph2 = True
-        if not n['is_row'] and not ph2 and n['seg'] > 0 and re.search(r"\bthere\b(?! (?:are|is|were|was) )", sent):
+        if not n['is_row'] and not ph2 and n['seg'] > 0 and (re.search(r"\bthere\b(?! (?:are|is|were|was) )", sent) or (re.search(r"(?<=[a-z] )there (?:is|was)\b", sent) and not re.search(r"\b(?:and|but|that|so|where|because|if|while) there\b", sent))):
             prev_txt = segs[n['seg'] - 1]['text']
             if PHASE2.search(prev_txt) and not re.search(r"sister|previous", prev_txt, re.I): ph2 = True
         orig = is_original(n)
@@ -209,6 +218,8 @@ def features(text):
     P, PL = g('P'), g('PL')
     S = g('S')
     if P is None and g('R') and S: P = g('R') * S
+    # the stated average price must agree with rate x size; if not, the price read was not the current one
+    if P is not None and g('R') and S and abs(P / (g('R') * S) - 1) > 0.03: P = g('R') * S
     if PL is None and g('RL') and S: PL = g('RL') * S
     T2, B2, U2 = g('T2'), g('B2'), g('U2')
     if B2 is None and g('Bpct2') is not None and T2: B2 = T2 * g('Bpct2') / 100
