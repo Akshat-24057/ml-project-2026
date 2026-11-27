@@ -14,9 +14,10 @@ Predicts the one number each short report determines (Kaggle in-class competitio
 | V3 | same + robust RANSAC θ + fallback model, reader v1 | 0.401 | ≈0.77 | 0.74722 |
 | V4 | V3 + improved readers (reader v2) + wider-band θ refit | 0.495 | ≈0.91 | 0.86388 |
 | V5 | V4 + company reader v3 (relative-year resolution, pronouns, more time phrases) | 0.502 | ≈0.92 | 0.86944 |
-| **V6 (current best)** | V5 + candidate-year search for company reports (joint year assignment) | **0.511** | **≈0.93** | 0.88333 |
+| V6 | V5 + candidate-year search for company reports (joint year assignment) | 0.511 | ≈0.93 | 0.88333 |
+| **V7 (current best)** | V6 + reading fixes in all four readers; figures without a known metric join the company search | **0.522** | **≈0.95** | 0.89166 |
 
-Reading accuracy per type (V6): hospital 0.97, farm cooperative 0.93, real estate 0.95, company 0.88.
+Reading accuracy per type (V7): hospital 0.97, farm cooperative 0.95, real estate 0.98, company 0.90.
 The public leaderboard tracks reading accuracy much more closely than the 1% CV figure. The training targets carry about 1–2% noise, which the test scoring evidently does not.
 
 ---
@@ -71,7 +72,7 @@ pip install -r requirements.txt
 
 Add the data. Download `train.csv`, `test.csv` and `sample_submission.csv` from the competition's Data tab into `report-reader/data/`.
 
-Run it. Either option produces `submissions/submission_v1.csv`, `submission_v2.csv`, `submission_v6.csv` and `submission.csv` (a copy of V6). It takes about 30 seconds.
+Run it. Either option produces `submissions/submission_v1.csv`, `submission_v2.csv`, `submission_v7.csv` and `submission.csv` (a copy of V7). It takes about 30 seconds.
 
 **Script:**
 
@@ -126,13 +127,13 @@ Fill in the submission log table at the end of the notebook with the same tag.
 
 **Deadline: 27 November 2026.**
 
-Only your last submission before the deadline counts, so make the final one your best version (currently V6).
+Only your last submission before the deadline counts, so make the final one your best version (currently V7).
 
 ### Option A: Upload the CSV (quickest)
 
 1. Open the competition page and click Submit Prediction.
-2. Upload `submissions/submission_v6.csv`.
-3. Add a description such as `V6 candidate-year search (tag sub-13-v6-<date>)`.
+2. Upload `submissions/submission_v7.csv`.
+3. Add a description such as `V7 reader fixes (tag sub-14-v7-<date>)`.
 4. Click Submit and check the public score.
 
 ### Option B: Submit from a Kaggle notebook
@@ -140,11 +141,11 @@ Only your last submission before the deadline counts, so make the final one your
 1. On the competition page go to Code → New Notebook. The competition data is attached automatically under `/kaggle/input/...`.
 2. File → Import Notebook and upload `report_reader.ipynb`. It writes its own `src/` modules and finds the data by itself.
 3. Click Save Version → Save & Run All (Commit).
-4. When it finishes, open the version's Output tab, select `submission.csv` (= V6), and click Submit.
+4. When it finishes, open the version's Output tab, select `submission.csv` (= V7), and click Submit.
 
 Suggested order (one submission per version gives the "gains across three versions" record):
 
-Continue the numbering in `SUBMISSIONS.md`: the next submission is `sub-13-v6-<date>`.
+Continue the numbering in `SUBMISSIONS.md`: the next submission is `sub-14-v7-<date>`.
 
 A note on the leaderboard. The public score uses only 30% of the test set. We chose models by cross-validation on train, not by the public score, so the private-leaderboard result should be close to the public one.
 

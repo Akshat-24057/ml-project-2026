@@ -13,5 +13,6 @@
 | sub-09-v2-2026-11-23 | 2026-11-23 | V2 formulas + OLS | 0.173 | 0.27500 |
 | sub-10-v1-2026-11-23 | 2026-11-23 | V1 baseline | 0.005 | 0.00833 |
 | sub-11-v4-2026-11-24 | 2026-11-24 | V4 reader v2 + robust θ | 0.495 | 0.86388 |
-| sub-11-v5-2026-11-24 | 2026-11-24 | V5 company reader v3 | 0.495 | 0.86944 |
-| sub-11-v6-2026-11-24 | 2026-11-24 | V6 + candidate-year search (company) | ≈0.51 | ≈0.93 | 0.88333 |
+| sub-12-v5-2026-11-24 | 2026-11-24 | V5 company reader v3 | 0.495 | 0.86944 |
+| sub-13-v6-2026-11-24 | 2026-11-24 | V6 + candidate-year search (company) | ≈0.51 | 0.88333 |
+| sub-14-v7-2026-11-27 | 2026-11-27 | V7 reader fixes (all four report types) | 0.522 | 0.89166 |
