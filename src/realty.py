@@ -21,7 +21,7 @@ def other_flags(segs, text):
     for sg in segs:
         s = sg['text']
         f = any(nm in s for nm in names) or bool(re.search(r"sister project|previous\b[^.]{0,40}?project|earlier project|other (?:project|development)|sold out", s, re.I))
-        if not f and prev and re.match(r"^(?:Of these|There|It|Its|That project|The current average price there)\b", s): f = True
+        if not f and prev and (re.match(r"^(?:Of these|There|It|Its|That project|Their|The project's)\b", s) or re.search(r"\bthere\b(?! (?:are|is|were|was) \d)", s)): f = True
         flags.append(f); prev = f
     return flags, names
 
@@ -38,6 +38,8 @@ CUES = [('U', r"unsold|unbooked|remain(?:ing)? (?:unsold|available)|still availa
         ('T', r"total|in all|comprises|comprising|project has|has\s*$|there are|homes in|apartments in the project|number of apartments|apartments,? (?:spread|across)")]
 
 def count_cat(n, lab):
+    if not n['is_row'] and re.match(r"^\s*(?:apartments?|units|homes)?\s*(?:in total|in all)\b", n['after'], re.I):
+        return 'T'
     if n['is_row']:
         best, bp = None, -1
         for L in ((lab or ''), (n['colhead'] or '')):
@@ -87,12 +89,15 @@ def extract(text):
         if n['is_row'] and (any(nm in labfull for nm in names) or re.search(r"previous|sister|other (?:project|development)|earlier project", labfull, re.I)): continue
         ctx_local = lab if n['is_row'] else (n['pre'][-110:])
         sent = n['sent']
-        ph2 = bool(PHASE2.search(labph)) if n['is_row'] else bool(PHASE2.search(n['before'][-160:] + ' ' + n['after'][:40]))
+        ph2 = bool(PHASE2.search(labph)) if n['is_row'] else bool(PHASE2.search(n['before'][-160:] + ' ' + n['after'][:60]))
         if not n['is_row'] and not ph2 and PHASE2.search(sent) and not re.search(r"\bfirst phase|phase 1\b", n['before'][-80:]):
             # number in a sentence that talks about the second phase only after it -> check order
             m = PHASE2.search(sent)
             if m.start() < n['start']: ph2 = True
         if not n['is_row'] and not ph2 and n['seg'] > 0 and re.match(r"^(?:It|Its|That phase|This phase|The phase|There|In that phase|Of these)\b", sent):
+            prev_txt = segs[n['seg'] - 1]['text']
+            if PHASE2.search(prev_txt) and not re.search(r"sister|previous", prev_txt, re.I): ph2 = True
+        if not n['is_row'] and not ph2 and n['seg'] > 0 and re.search(r"\bthere\b(?! (?:are|is|were|was) )", sent):
             prev_txt = segs[n['seg'] - 1]['text']
             if PHASE2.search(prev_txt) and not re.search(r"sister|previous", prev_txt, re.I): ph2 = True
         orig = is_original(n)
@@ -104,6 +109,9 @@ def extract(text):
             if not n['is_row'] and re.search(r"(?:per unit|per apartment|an apartment|apartment (?:that )?cost|price of an apartment|average apartment)[^.]{0,40}$", n['before'][-60:], re.I) and not re.match(r"^\s*(?:a |per )(?:sq|square)", after, re.I):
                 is_rate = False
             if n['value'] > 2e5: is_rate = False
+            if n['value'] < 1e5: is_rate = True
+            if REVISED.search(n['pre']) and last_orig and last_orig[0] == 'money' and not re.search(r"launch|current|rate|price", n['pre'][-40:], re.I):
+                is_rate = last_orig[2]
             if re.search(r"construction|spent|spend|put .{0,10}into", (lab or '') + ' ' + n['pre'][-90:] + ' ' + after[:40], re.I) and not re.search(r"per (?:sq|square)|per unit|per apartment", after[:25], re.I):
                 if not orig: F['C'].append(n['value'])
                 continue
@@ -121,7 +129,7 @@ def extract(text):
             launch = lpos > cpos
             to_trans = bool(re.search(r"\bto\s*$", n['pre'])) and not n['is_row']
             if to_trans: launch = False
-            UNIT_ = r"^\s*(?:per (?:sq\.? ?ft|square f(?:oo|ee)t|unit|apartment)\s*,?\s*)?(?:each\s*)?(?:average\s*)?"
+            UNIT_ = r"^\s*(?:per (?:sq\.? ?ft|square f(?:oo|ee)t|unit|apartment)\s*,?\s*)?(?:each\s*)?(?:(?:on )?average,?\s*)?"
             if post and re.match(UNIT_ + r"(?:at launch|at the time of launch|when (?:it )?launched|soon after launch|then\b|when (?:the project |it )?(?:first )?(?:opened|launched|was launched|came to market))", post, re.I):
                 launch = True
             elif post and re.match(UNIT_ + r"(?:now|today|currently|at present)\b", post, re.I):
@@ -153,6 +161,8 @@ def extract(text):
             ctx = lab if n['is_row'] else n['pre'][-80:]
             if re.match(r"^\s*(?:acres?)", after) or re.search(r"land parcel|acres", lab, re.I):
                 F['land'].append(v); continue
+            if orig and (re.match(r"^\s*(?:sq|square)", after, re.I) or re.search(r"size|square feet|sq ft", lab, re.I)):
+                continue
             if re.match(r"^\s*(?:sq|square)", after, re.I) or re.search(r"size|square feet|sq ft", lab, re.I):
                 if re.search(r"clubhouse", ctx[-40:] + after[:15], re.I): continue
                 if re.search(r"clubhouse", lab, re.I): continue
@@ -165,6 +175,8 @@ def extract(text):
             if re.match(r"^\s*(?:apartments?|homes|units|flats) (?:on|per) (?:(?:every|each) )?floor", after, re.I) or re.search(r"(?:on|per) (?:every|each) floor|every floor|per floor|each floor", lab + ' ' + ctx[-40:], re.I) and not re.search(r"floors", after[:12]):
                 F['perfloor'].append(v); continue
             cat = count_cat(n, lab)
+            if cat is None and last_orig and last_orig[0] == 'count' and REVISED.search(n['pre']) and last_orig[1]:
+                cat = last_orig[1]
             if cat is None and not n['is_row'] and n['seg'] > 0 and re.match(r"^(?:It|This|That|The figure|The number)\b", sent):
                 prev_txt = segs[n['seg'] - 1]['text']
                 best, bp = None, -1
