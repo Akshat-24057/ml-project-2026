@@ -3,11 +3,15 @@
 
 Predicts the one number each short report determines (Kaggle in-class competition, Project 1).
 
-**Group 33:** Akshat Gupta (representative), Anand Raj, Palak Maurya, Yashaswi Nagpurkar.
+| | |
+|---|---|
+| **Course** | Machine Learning (CSE343), IIIT-Delhi, Monsoon 2026 |
+| **Team (Group 33)** | Akshat Gupta (representative), Anand Raj, Palak Maurya, Yashaswi Nagpurkar |
+| **Stack** | Python, scikit-learn (TF-IDF, K-means), LightGBM, NumPy, pandas, regex-based information extraction |
 
 ## Result
 
-Final Kaggle submission: **V9, public leaderboard 0.99166** (`submissions/submission_v9.csv`). CV is 5-fold cross-validation on train.
+Final Kaggle submission: **V9, public leaderboard 0.99166** (written to `submissions/submission_v9.csv` when you run the pipeline). CV is 5-fold cross-validation on train.
 
 | Version | Idea | CV accuracy (1% metric, noisy train targets) | Reading accuracy (within 5%) | Public LB |
 |---|---|---|---|---|
@@ -130,9 +134,13 @@ Group 33, Project 1 (Report Reader).
 
 | Member (GitHub) | Main contributions |
 |---|---|
-| Akshat Gupta, 2024057 (Akshat-24057), group representative | Repository set-up and requirements. Text segmentation, years and number-meaning binding (`src/textutil.py`, `src/context.py`), including restated figures and negations. Company reader (`src/corp.py`) from v1 to v6: relative years, rivals, tables, candidate-year search. RANSAC refit band and θ refit (`src/robust.py`, `src/pipeline.py`). |
-| Anand Raj, 2024068 (anandraj095) | Initial project structure. Report typing, formulas, OLS/RANSAC fit and fallback (`src/pipeline.py`). Hospital reader (`src/hosp.py`) and real-estate reader (`src/realty.py`). Report notebook (sections 2.3–2.7) and README. V9 reader fixes. Kaggle submissions, submission log and Git tags. |
-| Palak Maurya, 2024400 (palakmauryaa) | Number parsing (`src/numparse.py`). V1 baseline (`src/baseline.py`). Farm cooperative reader (`src/agro.py`). Training and prediction script (`train_predict.py`). Early experiments (Kaggle submissions 1–7) and their record. |
-| Yashaswi Nagpurkar, 2024632 (yashaswi1109) | README overview and structure. Data handling in the repository (data files added, then removed so data stays local). Notebook update for V4 (section 2.2) and the README V4 results table. |
+| Akshat Gupta ([Akshat-24057](https://github.com/Akshat-24057)), group representative | Repository set-up and requirements. Text segmentation, years and number-meaning binding (`src/textutil.py`, `src/context.py`), including restated figures and negations. Company reader (`src/corp.py`) from v1 to v6: relative years, rivals, tables, candidate-year search. RANSAC refit band and θ refit (`src/robust.py`, `src/pipeline.py`). |
+| Anand Raj ([anandraj095](https://github.com/anandraj095)) | Initial project structure. Report typing, formulas, OLS/RANSAC fit and fallback (`src/pipeline.py`). Hospital reader (`src/hosp.py`) and real-estate reader (`src/realty.py`). Report notebook (sections 2.3–2.7) and README. V9 reader fixes. Kaggle submissions, submission log and Git tags. |
+| Palak Maurya ([palakmauryaa](https://github.com/palakmauryaa)) | Number parsing (`src/numparse.py`). V1 baseline (`src/baseline.py`). Farm cooperative reader (`src/agro.py`). Training and prediction script (`train_predict.py`). Early experiments (Kaggle submissions 1–7) and their record. |
+| Yashaswi Nagpurkar ([yashaswi1109](https://github.com/yashaswi1109)) | README overview and structure. Data handling (competition data kept local, out of the repository). Notebook update for V4 (section 2.2) and the README V4 results table. |
 
 The commit history records each member's work in detail.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The competition data is not included and remains subject to the competition's rules.
